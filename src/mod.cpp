@@ -27,6 +27,10 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
 namespace {
+// Transform Level 3 (the 4th flag). When it is set, daMidna_c::checkMidnaRealBody() is true and
+// Midna is drawn riding on Wolf Link's back; when it is clear she stays hidden. Wolf Weapons keeps
+// it clear ("Transform Level 3": three levels done, Midna not on back) and puts the original
+// value back when the option is turned off.
 constexpr int kTransformLevel = 3;
 
 constexpr const char* kWolfWeaponsDescription =
@@ -63,16 +67,16 @@ void sync_transform_level() {
         if (!g_forcing) {
             g_originalLv3 = dComIfGs_isTransformLV(kTransformLevel) != 0;
             g_forcing = true;
-            mods::log::info("Wolf Weapons: forcing Transform Level 3 (originally {})",
+            mods::log::info("Wolf Weapons: keeping Transform Level 3 flag clear (originally {})",
                 g_originalLv3 ? "set" : "not set");
         }
-        if (!dComIfGs_isTransformLV(kTransformLevel)) {
-            set_transform_lv3(true);
+        if (dComIfGs_isTransformLV(kTransformLevel)) {
+            set_transform_lv3(false);
         }
     } else if (g_forcing) {
         g_forcing = false;
-        if (!g_originalLv3 && dComIfGs_isTransformLV(kTransformLevel)) {
-            set_transform_lv3(false);
+        if (g_originalLv3 && !dComIfGs_isTransformLV(kTransformLevel)) {
+            set_transform_lv3(true);
         }
         mods::log::info("Wolf Weapons: restored Transform Level 3 (originally {})",
             g_originalLv3 ? "set" : "not set");
@@ -82,24 +86,26 @@ void sync_transform_level() {
 // Follow the game's own changes to the bit so disabling the option never undoes real progress.
 HookAction on_transform_lv_on_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
+        // The game (story progress) wants the flag set: remember that as the real value, but keep
+        // it clear while the option is on.
         g_originalLv3 = true;
+        return HOOK_SKIP_ORIGINAL;
     }
     return HOOK_CONTINUE;
 }
 
 HookAction on_transform_lv_off_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
-        // Keep the forced bit; the real value is now off.
+        // Already clear while forcing; the real value is now off too.
         g_originalLv3 = false;
-        return HOOK_SKIP_ORIGINAL;
     }
     return HOOK_CONTINUE;
 }
 
-// Never write the forced bit into a save file: show the original value while it is serialized.
+// Never write the forced value into a save file: show the original value while it is serialized.
 HookAction on_save_to_card_pre(ModContext*, void*, void*, void*) {
-    if (g_forcing && !g_originalLv3 && dComIfGs_isTransformLV(kTransformLevel)) {
-        set_transform_lv3(false);
+    if (g_forcing && g_originalLv3 && !dComIfGs_isTransformLV(kTransformLevel)) {
+        set_transform_lv3(true);
         g_savePatched = true;
     }
     return HOOK_CONTINUE;
@@ -108,7 +114,7 @@ HookAction on_save_to_card_pre(ModContext*, void*, void*, void*) {
 void on_save_to_card_post(ModContext*, void*, void*, void*) {
     if (g_savePatched) {
         g_savePatched = false;
-        set_transform_lv3(true);
+        set_transform_lv3(false);
     }
 }
 

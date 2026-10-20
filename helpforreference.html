@@ -1,218 +1,33 @@
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="author" content="Dusklight Team / Rix" />
-    <title>Unofficial Dusklight Modding API Guide</title>
-    <style type="text/css">
-      /* the github look */
-      :root {
-        --bg-color: #121212;
-        --card-bg: #252626;
-        --border-color: #334155;
-        --text-primary: #f8fafc;
-        --text-secondary: #94a3b8;
-        --accent-color: #38bdf8;
-        --accent-hover: #0ea5e9;
-        --code-bg: #252626;
-        --inline-code-bg: #252626;
-        --hr-color: #334155;
-      }
 
-      * {
-        box-sizing: border-box;
-      }
+Dusklight Modding API (Unofficial)
 
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        background-color: var(--bg-color);
-        color: var(--text-primary);
-        line-height: 1.6;
-        margin: 0;
-        padding: 2rem 1rem;
-        display: flex;
-        justify-content: center;
-      }
+Mods are .dusk bundles; ZIP archives that can contain code (native libraries or scripts), resources, DVD overlay files, and texture replacements. Mods may be enabled, disabled and reloaded at runtime.
 
-      .container {
-        max-width: 900px;
-        width: 100%;
-      }
+There are three types of mods:
 
-      /* Typography Setup */
-      h1, h2, h3, h4, h5 {
-        color: #ffffff;
-        font-weight: 700;
-        line-height: 1.25;
-        margin-top: 2rem;
-        margin-bottom: 1rem;
-        page-break-inside: avoid;
-      }
+    Asset Replacement Mods: Most resemblant of 'Minecraft: Java Edition' texture packs. The easiest and recommended for newcomers or simple mods. These contain no code, and may replace files on the game disc ("overlays") and provide replacement textures (texture packs).
+    Native Mods (C++): Fully-featured, with the ability to interop with game code and hook functions. Must be compiled for every supported platform. (See mod-template)
+    Script Mods (Luau): Simple, widely-compatible, but can only access provided services.
 
-      h1 {
-        font-size: 2.25rem;
-        border-bottom: 2px solid var(--border-color);
-        padding-bottom: 0.5rem;
-        margin-top: 0;
-      }
+Table of Contents
 
-      h2 {
-        font-size: 1.5rem;
-        border-bottom: 1px solid var(--border-color);
-        padding-bottom: 0.3rem;
-        margin-top: 2.5rem;
-      }
+    mod.json
+    Asset Replacement Mods
+    Native Mods (C++)
+    Script Mods (Luau)
+    Services
+    Built-in Services
+    Hooking Game Functions
+    Asset Overlays
+    Runtime Lifecycle
+    Error Handling
+    Advanced
 
-      h3 {
-        font-size: 1.25rem;
-        color: var(--accent-color);
-        margin-top: 1.75rem;
-      }
+mod.json
 
-      p, li, td {
-        page-break-inside: avoid;
-        color: var(--text-primary);
-      }
+Every mod starts with a mod.json:
 
-      p {
-        margin-top: 0;
-        margin-bottom: 1rem;
-      }
-
-      a {
-        color: var(--accent-color);
-        text-decoration: none;
-        transition: color 0.2s ease;
-      }
-
-      a:hover {
-        color: var(--accent-hover);
-        text-decoration: underline;
-      }
-
-      hr {
-        border: 0;
-        height: 1px;
-        background: var(--hr-color);
-        margin: 2.5rem 0;
-      }
-
-      /* Lists */
-      ul, ol {
-        padding-left: 1.5rem;
-        margin-bottom: 1rem;
-      }
-
-      li {
-        margin-bottom: 0.25rem;
-      }
-
-      /* Table of Contents Styling */
-      ol select, ol li {
-        margin-bottom: 0.4rem;
-      }
-
-      ol li a {
-        font-weight: 500;
-      }
-
-      /* Code Blocks & Inline Code */
-      code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-        font-size: 0.875em;
-        background-color: var(--inline-code-bg);
-        color: #e2e8f0;
-        padding: 0.2em 0.4em;
-        border-radius: 4px;
-      }
-
-      pre {
-        background-color: var(--card-bg);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
-        padding: 1rem;
-        overflow-x: auto;
-        margin-top: 0;
-        margin-bottom: 1.25rem;
-      }
-
-      pre code {
-        background-color: transparent;
-        padding: 0;
-        font-size: 0.9em;
-        color: #f1f5f9;
-      }
-
-      /* Responsive Rules */
-      @media (max-width: 600px) {
-        body {
-          padding: 1rem 0.5rem;
-        }
-
-        h1 { font-size: 1.75rem; }
-        h2 { font-size: 1.35rem; }
-        h3 { font-size: 1.15rem; }
-      }
-
-      /* Exporting Fixes */
-      @media print {
-        body {
-          background-color: #ffffff;
-          color: #000000;
-        }
-
-        pre {
-          border: 1px solid #ccc;
-          white-space: pre-wrap;
-        }
-
-        a {
-          color: #000000;
-          text-decoration: underline;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <h1 id="dusklight-mod-api">Dusklight Modding API (Unofficial)</h1>
-      <p>
-        Mods are <code>.dusk</code> bundles; ZIP archives that can contain code (native libraries or scripts), resources, DVD overlay files, and texture replacements. Mods may be enabled, disabled and reloaded at runtime.
-      </p>
-      <p>There are three types of mods:</p>
-      <ul>
-        <li>
-          <strong>Asset Replacement Mods</strong>: Most resemblant of 'Minecraft: Java Edition' texture packs. The easiest and recommended for newcomers or simple mods. These contain no code, and may replace files on the game disc ("overlays") and provide replacement textures (texture packs).
-        </li>
-        <li>
-          <strong>Native Mods (C++)</strong>: Fully-featured, with the ability to interop with game code and hook functions. Must be compiled for every supported platform. (See <a href="https://github.com/TwilitRealm/mod-template">mod-template</a>)
-        </li>
-        <li>
-          <strong>Script Mods (Luau)</strong>: Simple, widely-compatible, but can only access provided services.
-        </li>
-      </ul>
-
-      <h2 id="table-of-contents">Table of Contents</h2>
-      <ol>
-        <li><a href="#modjson">mod.json</a></li>
-        <li><a href="#asset-only-mods">Asset Replacement Mods</a></li>
-        <li><a href="#native-mods">Native Mods (C++)</a></li>
-        <li><a href="#script-mods">Script Mods (Luau)</a></li>
-        <li><a href="#services">Services</a></li>
-        <li><a href="#built-in-services">Built-in Services</a></li>
-        <li><a href="#hooking-game-functions">Hooking Game Functions</a></li>
-        <li><a href="#asset-overlays">Asset Overlays</a></li>
-        <li><a href="#runtime-lifecycle">Runtime Lifecycle</a></li>
-        <li><a href="#error-handling">Error Handling</a></li>
-        <li><a href="#advanced">Advanced</a></li>
-      </ol>
-
-      <hr />
-
-      <h2 id="mod.json">mod.json</h2>
-      <p>Every mod starts with a <code>mod.json</code>:</p>
-      <pre><code class="language-json">{
+{
   "id": "com.example.my_mod",
   "name": "My Mod",
   "version": "1.0.0",
@@ -220,53 +35,43 @@
   "description": "Description",
   "icon": ".meta/icon.png",
   "banner": ".meta/banner.png"
-}</code></pre>
-      <p>
-        <code>id</code> is required: a unique, stable identifier (reverse-DNS style; periods, underscores, and lowercase alphanumerics). Everything else is optional but recommended.
-      </p>
-      <p>
-        <code>icon</code> and <code>banner</code> are bundle paths to PNG images that display in the in-game mod manager and mod website. A square icon (1:1), and a banner (~3.5:1, minimum 800px width). This template uses <code>.meta/icon.png</code> and <code>.meta/banner.png</code>, But the default will always be <code>res/icon.png</code> and <code>res/banner.png</code>. This can be changed to any folder you desire.
-      </p>
-      <p>
-        To "compile it," create a ZIP file with a <code>mod.json</code>, and rename the extension from .zip to <code>.dusk</code>.
-      </p>
+}
 
-      <hr />
+id is required: a unique, stable identifier (reverse-DNS style; periods, underscores, and lowercase alphanumerics). Everything else is optional but recommended.
 
-      <h2 id="asset-only-mods">Asset Replacement Mods</h2>
-      <pre><code>my_mod.dusk
+icon and banner are bundle paths to PNG images that display in the in-game mod manager and mod website. A square icon (1:1), and a banner (~3.5:1, minimum 800px width). This template uses .meta/icon.png and .meta/banner.png, But the default will always be res/icon.png and res/banner.png. This can be changed to any folder you desire.
+
+To "compile it," create a ZIP file with a mod.json, and rename the extension from .zip to .dusk.
+Asset Replacement Mods
+
+my_mod.dusk
 ├── mod.json
 ├── res/       (optional bundled resources)
 ├── overlay/   (optional game file overrides)
-└── textures/  (optional texture replacements)</code></pre>
-      <p>Place files in <code>overlay/</code> to replace the disc version of that file. Examples:</p>
-      <ul>
-        <li><code>overlay/Movie/demo_movie98_00.thp</code>: Replaces <code>Movie/demo_movie98_00.thp</code> on disc.</li>
-        <li><code>overlay/res/Object/Kmdl/archive/bmwr/al.bmd</code>: Replaces <code>archive/bmwr/al.bmd</code> <em>within</em> <code>res/Object/Kmdl.arc</code> without overwriting the entire <code>.arc</code>.</li>
-      </ul>
-      <p>
-        Place textures in <code>textures/</code> to automatically register them as texture replacements when active. These follow the same <a href="#textureservice-modssvctextureh">Dolphin-compatible naming scheme</a> as the user <code>&lt;data&gt;/texture_replacements/</code> directory. Directories are scanned recursively. Examples:
-      </p>
-      <ul>
-        <li><code>textures/tex1_256x128_e6a4c7be9bf48305_14.dds</code>: Replaces the Hero's Clothes texture.</li>
-      </ul>
-      <p>
-        Simply zip the <code>mod.json</code> and adjacent folders, then rename to <code>.dusk</code>. Then, copy the <code>.dusk</code> into the user mods folder:
-      </p>
-      <ul>
-        <li>Windows: <code>%APPDATA%\TwilitRealm\Dusklight\mods</code></li>
-        <li>Linux: <code>~/.local/share/TwilitRealm/Dusklight/mods</code></li>
-        <li>macOS: <code>~/Library/Application Support/TwilitRealm/Dusklight/mods</code></li>
-      </ul>
+└── textures/  (optional texture replacements)
 
-      <hr />
+Place files in overlay/ to replace the disc version of that file. Examples:
 
-      <h2 id="native-mods">Native Mods</h2>
-      <p>
-        Mods built with <a href="https://github.com/TwilitRealm/mod-template">mod-template</a> are native C++ mods. Native mods are very powerful and can interact with and <a href="#hooking-game-functions">hook</a> game code directly. All features are available to native mods.
-      </p>
-      <p>Example C++ mod:</p>
-      <pre><code class="language-cpp">#include "mods/service.hpp"
+    overlay/Movie/demo_movie98_00.thp: Replaces Movie/demo_movie98_00.thp on disc.
+    overlay/res/Object/Kmdl/archive/bmwr/al.bmd: Replaces archive/bmwr/al.bmd within res/Object/Kmdl.arc without overwriting the entire .arc.
+
+Place textures in textures/ to automatically register them as texture replacements when active. These follow the same Dolphin-compatible naming scheme as the user <data>/texture_replacements/ directory. Directories are scanned recursively. Examples:
+
+    textures/tex1_256x128_e6a4c7be9bf48305_14.dds: Replaces the Hero's Clothes texture.
+
+Simply zip the mod.json and adjacent folders, then rename to .dusk. Then, copy the .dusk into the user mods folder:
+
+    Windows: %APPDATA%\TwilitRealm\Dusklight\mods
+    Linux: ~/.local/share/TwilitRealm/Dusklight/mods
+    macOS: ~/Library/Application Support/TwilitRealm/Dusklight/mods
+
+Native Mods
+
+Mods built with mod-template are native C++ mods. Native mods are very powerful and can interact with and hook game code directly. All features are available to native mods.
+
+Example C++ mod:
+
+#include "mods/service.hpp"
 #include "mods/svc/log.h"
 
 DEFINE_MOD();                          // once, in exactly one translation unit
@@ -275,7 +80,7 @@ IMPORT_SERVICE(LogService, svc_log);   // resolved by the loader before mod_init
 extern "C" {
 
 MOD_EXPORT ModResult mod_initialize(ModError* error) {
-    svc_log-&gt;info(mod_ctx, "hello from my_mod");
+    svc_log->info(mod_ctx, "hello from my_mod");
     return MOD_OK;
 }
 
@@ -287,27 +92,26 @@ MOD_EXPORT ModResult mod_shutdown(ModError* error) {
     return MOD_OK;
 }
 
-}</code></pre>
-      <p>
-        When native mods are loaded, they get dynamically linked by the operating system to the running game process. The mod exports lifecycle functions that Dusklight calls into (<code>mod_initialize</code>, <code>mod_update</code>, <code>mod_shutdown</code>), and the mod communicates with the host via <strong>services</strong>: plain C APIs, individually versioned. Dusklight exports several built-in services, and mods may export services of their own, permitting framework mods and cross-mod integration.
-      </p>
-      <p>
-        Beyond services, native mods have full access to the original game's code: include game headers, call directly into any public function, read and write data fields, and hook the vast majority of game functions.
-      </p>
+}
 
-      <h3 id="quick-start-native-mods">Quick Start (Native Mods)</h3>
-      <p>
-        Create a repository from the <a href="https://github.com/new?template_name=mod-template&amp;template_owner=TwilitRealm">mod-template</a>, a self-contained CMake project that uses the Dusklight mod SDK. It includes a GitHub Actions CI workflow that builds the mod for every supported platform.
-      </p>
-      <pre><code>my_mod
+When native mods are loaded, they get dynamically linked by the operating system to the running game process. The mod exports lifecycle functions that Dusklight calls into (mod_initialize, mod_update, mod_shutdown), and the mod communicates with the host via services: plain C APIs, individually versioned. Dusklight exports several built-in services, and mods may export services of their own, permitting framework mods and cross-mod integration.
+
+Beyond services, native mods have full access to the original game's code: include game headers, call directly into any public function, read and write data fields, and hook the vast majority of game functions.
+Quick Start (Native Mods)
+
+Create a repository from the mod-template, a self-contained CMake project that uses the Dusklight mod SDK. It includes a GitHub Actions CI workflow that builds the mod for every supported platform.
+
+my_mod
 ├── CMakeLists.txt
 ├── mod.json
 ├── src/mod.cpp
 ├── res/       (optional bundled resources)
 ├── overlay/   (optional game file overrides)
-└── textures/  (optional texture replacements)</code></pre>
-      <p><strong>CMakeLists.txt:</strong></p>
-      <pre><code class="language-cmake">cmake_minimum_required(VERSION 3.26)
+└── textures/  (optional texture replacements)
+
+CMakeLists.txt:
+
+cmake_minimum_required(VERSION 3.26)
 project(my_mod CXX)
 
 if (NOT DUSKLIGHT_VERSION)
@@ -323,83 +127,71 @@ add_mod(my_mod
         RES_DIR res            # mod resources, including icon.png and banner.png
         OVERLAY_DIR overlay    # game file overlays; remove if unused
         TEXTURES_DIR textures  # texture replacements; remove if unused
-)</code></pre>
-      <p>Available features:</p>
-      <ul>
-        <li>
-          <code>fmt</code>: Provides the header-only <code>{fmt}</code> library and the formatted logging helpers in <a href="../sdk/include/mods/svc/log.hpp"><code>mods/svc/log.hpp</code></a>.
-        </li>
-        <li>
-          <code>game</code>: Allows calling into and hooking game code. Mods that <strong>only</strong> use services may omit it, providing a wider range of compatibility with Dusklight versions and a slightly faster build process.
-        </li>
-        <li>
-          <code>webgpu</code>: Allows importing the WebGPU API (<a href="https://github.com/webgpu-native/webgpu-headers/blob/main/webgpu.h"><code>webgpu/webgpu.h</code></a>). Must be enabled when using <a href="#gfxservice-modssvcgfxh">GfxService</a>.
-        </li>
-      </ul>
-      <p>
-        Building produces <code>my_mod.dusk</code> in <code>build/mods/</code>. Copy the <code>.dusk</code> into the user mods folder:
-      </p>
-      <ul>
-        <li>Windows: <code>%APPDATA%\TwilitRealm\Dusklight\mods</code></li>
-        <li>Linux: <code>~/.local/share/TwilitRealm/Dusklight/mods</code></li>
-        <li>macOS: <code>~/Library/Application Support/TwilitRealm/Dusklight/mods</code></li>
-      </ul>
-      <p>
-        Passing <code>--mods &lt;dir&gt;</code> on the command line replaces the user directory with one of your choosing.
-      </p>
+)
 
-      <hr />
+Available features:
 
-      <h2 id="script-mods">Script Mods</h2>
-      <p>
-        For simpler use cases where direct game code access and hooks aren't necessary, Luau mods are also supported. Luau mods do not need to be compiled, and are always supported on all platforms. However, they can only use services that are provided as Luau modules.
-      </p>
-      <p>
-        Mods can utilize Luau to add UI elements to their mod panel, use configuration variables, and dynamically swap out models/textures at runtime (e.g. to switch model variants or disable certain replacements) while remaining widely compatible.
-      </p>
-      <p>Example mod structure:</p>
-      <pre><code>my_mod.dusk
+    fmt: Provides the header-only {fmt} library and the formatted logging helpers in mods/svc/log.hpp.
+    game: Allows calling into and hooking game code. Mods that only use services may omit it, providing a wider range of compatibility with Dusklight versions and a slightly faster build process.
+    webgpu: Allows importing the WebGPU API (webgpu/webgpu.h). Must be enabled when using GfxService.
+
+Building produces my_mod.dusk in build/mods/. Copy the .dusk into the user mods folder:
+
+    Windows: %APPDATA%\TwilitRealm\Dusklight\mods
+    Linux: ~/.local/share/TwilitRealm/Dusklight/mods
+    macOS: ~/Library/Application Support/TwilitRealm/Dusklight/mods
+
+Passing --mods <dir> on the command line replaces the user directory with one of your choosing.
+Script Mods
+
+For simpler use cases where direct game code access and hooks aren't necessary, Luau mods are also supported. Luau mods do not need to be compiled, and are always supported on all platforms. However, they can only use services that are provided as Luau modules.
+
+Mods can utilize Luau to add UI elements to their mod panel, use configuration variables, and dynamically swap out models/textures at runtime (e.g. to switch model variants or disable certain replacements) while remaining widely compatible.
+
+Example mod structure:
+
+my_mod.dusk
 ├── mod.json
 └── res/
     ├── main.luau
-    └── lib/util.luau</code></pre>
-      <p>
-        Set the <code>runtime</code> to <code>dev.twilitrealm.luau@1.0</code> in <code>mod.json</code>:
-      </p>
-      <pre><code class="language-json">{
+    └── lib/util.luau
+
+Set the runtime to dev.twilitrealm.luau@1.0 in mod.json:
+
+{
   "id": "com.example.my_luau_mod",
   "name": "My Script Mod",
   "version": "1.0.0",
   "runtime": "dev.twilitrealm.luau@1.0"
-}</code></pre>
-      <p>
-        <code>res/main.luau</code> runs once when the mod activates. Register optional update and shutdown callbacks through <code>dusklight.host</code>:
-      </p>
-      <pre><code class="language-lua">local host = require("dusklight.host")
+}
+
+res/main.luau runs once when the mod activates. Register optional update and shutdown callbacks through dusklight.host:
+
+local host = require("dusklight.host")
 host.on_update(function()
     -- Runs every frame
 end)
 host.on_shutdown(function()
     -- Runs on mod deactivation
-end)</code></pre>
-      <p>
-        Require script modules with <code>./</code> or <code>../</code> paths relative to the requiring file. The runtime appends <code>.luau</code> and rejects paths that escape <code>res/</code>.
-      </p>
-      <p>The runtime provides these modules:</p>
-      <ul>
-        <li><code>dusklight.log</code>: <code>write</code>, <code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code>, and <code>error</code>.</li>
-        <li><code>dusklight.host</code>: host <code>version</code>, mod metadata and directories, lifecycle callbacks, and <code>fail</code>.</li>
-        <li><code>dusklight.config</code>: bool, integer, float, and string variables with <code>get</code>, <code>set</code>, and subscriptions.</li>
-        <li><code>dusklight.resource</code>: binary-safe reads from the mod's <code>res/</code> tree.</li>
-        <li><code>dusklight.overlay</code>: file and copied-buffer overlays with removable handles.</li>
-        <li><code>dusklight.texture</code>: encoded-file and raw-data replacements with unregisterable handles.</li>
-        <li><code>dusklight.ui</code>: Mods panels, controls, lists, windows, dialogs, styles, menu tabs, toasts, and clipboard access.</li>
-      </ul>
-      <p>
-        For completion and type checking, add <code>sdk/luau/dusklight.d.luau</code> to the <code>luau-lsp.types.definitionFiles</code> setting.
-      </p>
-      <p>Configurable overlay example:</p>
-      <pre><code class="language-lua">local config = require("dusklight.config")
+end)
+
+Require script modules with ./ or ../ paths relative to the requiring file. The runtime appends .luau and rejects paths that escape res/.
+
+The runtime provides these modules:
+
+    dusklight.log: write, trace, debug, info, warn, and error.
+    dusklight.host: host version, mod metadata and directories, lifecycle callbacks, and fail.
+    dusklight.config: bool, integer, float, and string variables with get, set, and subscriptions.
+    dusklight.resource: binary-safe reads from the mod's res/ tree.
+    dusklight.overlay: file and copied-buffer overlays with removable handles.
+    dusklight.texture: encoded-file and raw-data replacements with unregisterable handles.
+    dusklight.ui: Mods panels, controls, lists, windows, dialogs, styles, menu tabs, toasts, and clipboard access.
+
+For completion and type checking, add sdk/luau/dusklight.d.luau to the luau-lsp.types.definitionFiles setting.
+
+Configurable overlay example:
+
+local config = require("dusklight.config")
 local overlay = require("dusklight.overlay")
 
 local hood = config.register({ name = "hood", type = "bool", default = true })
@@ -412,109 +204,95 @@ local function apply(enabled)
 end
 
 hood:subscribe(apply)
-apply(hood:get())</code></pre>
-      <p>
-        To create a script mod, copy <code>sdk/luau/template</code>, edit its manifest and source, then zip the <code>mod.json</code> and adjacent folders and rename to <code>.dusk</code>. Copy the <code>.dusk</code> into the user mods folder:
-      </p>
-      <ul>
-        <li>Windows: <code>%APPDATA%\TwilitRealm\Dusklight\mods</code></li>
-        <li>Linux: <code>~/.local/share/TwilitRealm/Dusklight/mods</code></li>
-        <li>macOS: <code>~/Library/Application Support/TwilitRealm/Dusklight/mods</code></li>
-      </ul>
-      <p>
-        <strong>Restrictions:</strong> The Luau VM has no raw filesystem, network, or game-code access. Each script mod has a 64 MiB memory limit. Calls are interrupted after 250 ms for updates and UI callbacks or 5 seconds for lifecycle calls. An uncaught error, timeout, or memory exhaustion fails and disables the mod.
-      </p>
+apply(hood:get())
 
-      <hr />
+To create a script mod, copy sdk/luau/template, edit its manifest and source, then zip the mod.json and adjacent folders and rename to .dusk. Copy the .dusk into the user mods folder:
 
-      <h2 id="services">Services</h2>
-      <p>
-        A service is a struct of C function pointers with a version header. Import services at file scope, and the loader resolves them before initializing the mod:
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(LogService, svc_log);              // required, latest minor version
+    Windows: %APPDATA%\TwilitRealm\Dusklight\mods
+    Linux: ~/.local/share/TwilitRealm/Dusklight/mods
+    macOS: ~/Library/Application Support/TwilitRealm/Dusklight/mods
+
+Restrictions: The Luau VM has no raw filesystem, network, or game-code access. Each script mod has a 64 MiB memory limit. Calls are interrupted after 250 ms for updates and UI callbacks or 5 seconds for lifecycle calls. An uncaught error, timeout, or memory exhaustion fails and disables the mod.
+Services
+
+A service is a struct of C function pointers with a version header. Import services at file scope, and the loader resolves them before initializing the mod:
+
+IMPORT_SERVICE(LogService, svc_log);              // required, latest minor version
 IMPORT_SERVICE_VERSION(LogService, svc_log, 0);   // required, minimum minor version 0 (for backwards compatibility)
-IMPORT_OPTIONAL_SERVICE(SomeService, svc_maybe);  // may be null</code></pre>
-      <p>
-        A service should be imported in only <strong>one</strong> file (usually your <code>mod.cpp</code>). Other files may simply use <code>svc_log</code> or <code>mods::log::</code> after including the appropriate header.
-      </p>
-      <p>
-        Each service is individually versioned, and there may be multiple major versions of a service provided at once, allowing backwards compatibility with older mods while still changing services fundamentally if necessary. A <strong>major</strong> bump is a breaking change, treated as a different service entirely. For <strong>additive</strong> changes, a service appends new functions to the end of the struct without breaking existing callers and simply bumps the minor version.
-      </p>
-      <p>
-        <code>IMPORT_SERVICE</code> and <code>IMPORT_OPTIONAL_SERVICE</code> require the latest minor version compiled against, guaranteeing that every function is present. If a mod doesn't use (or may operate without) functions added in later minor versions, and wants to remain compatible with older Dusklight versions, it may use <code>IMPORT_SERVICE_VERSION</code> or <code>IMPORT_OPTIONAL_SERVICE_VERSION</code> to require an older minor version. It can then check <code>SERVICE_HAS</code> at runtime to see if a newer function is present (i.e. running on a new enough Dusklight version).
-      </p>
+IMPORT_OPTIONAL_SERVICE(SomeService, svc_maybe);  // may be null
 
-      <hr />
+A service should be imported in only one file (usually your mod.cpp). Other files may simply use svc_log or mods::log:: after including the appropriate header.
 
-      <h2 id="built-in-services">Built-in Services</h2>
+Each service is individually versioned, and there may be multiple major versions of a service provided at once, allowing backwards compatibility with older mods while still changing services fundamentally if necessary. A major bump is a breaking change, treated as a different service entirely. For additive changes, a service appends new functions to the end of the struct without breaking existing callers and simply bumps the minor version.
 
-      <h3 id="logservice-modssvclog.h">
-        LogService (<a href="../sdk/include/mods/svc/log.h"><code>mods/svc/log.h</code></a>)
-      </h3>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(LogService, svc_log);
+IMPORT_SERVICE and IMPORT_OPTIONAL_SERVICE require the latest minor version compiled against, guaranteeing that every function is present. If a mod doesn't use (or may operate without) functions added in later minor versions, and wants to remain compatible with older Dusklight versions, it may use IMPORT_SERVICE_VERSION or IMPORT_OPTIONAL_SERVICE_VERSION to require an older minor version. It can then check SERVICE_HAS at runtime to see if a newer function is present (i.e. running on a new enough Dusklight version).
+Built-in Services
+LogService (mods/svc/log.h)
 
-svc_log-&gt;info(mod_ctx, "spawned the thing");
-svc_log-&gt;warn(mod_ctx, "that looks wrong");
-svc_log-&gt;error(mod_ctx, "very bad");
-svc_log-&gt;write(mod_ctx, LOG_LEVEL_DEBUG, "verbose details");</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local log = require("dusklight.log")
-log.info("spawned the thing")</code></pre>
-      <p>
-        Messages appear in the console prefixed with your mod ID. Messages are plain UTF-8 strings and are copied before the call returns. C++ mods can enable <code>add_mod(... FEATURES fmt)</code> and use the formatted logging helpers in <a href="../sdk/include/mods/svc/log.hpp"><code>mods/svc/log.hpp</code></a>:
-      </p>
-      <pre><code class="language-cpp">#include &lt;mods/svc/log.hpp&gt;
+C++
+
+IMPORT_SERVICE(LogService, svc_log);
+
+svc_log->info(mod_ctx, "spawned the thing");
+svc_log->warn(mod_ctx, "that looks wrong");
+svc_log->error(mod_ctx, "very bad");
+svc_log->write(mod_ctx, LOG_LEVEL_DEBUG, "verbose details");
+
+Luau
+
+local log = require("dusklight.log")
+log.info("spawned the thing")
+
+Messages appear in the console prefixed with your mod ID. Messages are plain UTF-8 strings and are copied before the call returns. C++ mods can enable add_mod(... FEATURES fmt) and use the formatted logging helpers in mods/svc/log.hpp:
+
+#include <mods/svc/log.hpp>
 
 mods::log::info("spawned actor {} at ({}, {})", actorName, x, y);
-mods::log::warn("health is down to {:.1f}%", healthPercent);</code></pre>
+mods::log::warn("health is down to {:.1f}%", healthPercent);
 
-      <h3 id="resourceservice-modssvcresource.h">
-        ResourceService (<a href="../sdk/include/mods/svc/resource.h"><code>mods/svc/resource.h</code></a>)
-      </h3>
-      <p>
-        Loads files from the <code>res/</code> tree of your <code>.dusk</code> archive. Paths are relative to <code>res/</code> (pass <code>"config.txt"</code>, not <code>"res/config.txt"</code>); absolute paths and <code>..</code> are rejected.
-      </p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(ResourceService, svc_resource);
+ResourceService (mods/svc/resource.h)
+
+Loads files from the res/ tree of your .dusk archive. Paths are relative to res/ (pass "config.txt", not "res/config.txt"); absolute paths and .. are rejected.
+
+C++
+
+IMPORT_SERVICE(ResourceService, svc_resource);
 
 ResourceBuffer buf = RESOURCE_BUFFER_INIT;
-if (svc_resource-&gt;load(mod_ctx, "config.txt", &amp;buf) == MOD_OK) {
+if (svc_resource->load(mod_ctx, "config.txt", &buf) == MOD_OK) {
     // buf.data / buf.size
-    svc_resource-&gt;free(mod_ctx, &amp;buf);
-}</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local resource = require("dusklight.resource")
-local contents = resource.load("config.txt")</code></pre>
-      <p>
-        Missing files return <code>MOD_UNAVAILABLE</code>. Always <code>free</code> what you <code>load</code>. The bundle is read-only; use <code>HostService::data_dir</code> for persistent storage.
-      </p>
+    svc_resource->free(mod_ctx, &buf);
+}
 
-      <h3 id="fileservice-modssvcfile.h">
-        FileService (<a href="../sdk/include/mods/svc/file.h"><code>mods/svc/file.h</code></a>)
-      </h3>
-      <p>Provides file and folder pickers, file I/O, exports and folder enumeration.</p>
-      <p>
-        A location is an opaque UTF-8 string returned by <code>pick_*</code>, <code>export_file</code>, <code>join</code>, or <code>create_child</code>. Save it and pass it back to the service. Never parse it or manually append path segments.
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/file.hpp"
+Luau
+
+local resource = require("dusklight.resource")
+local contents = resource.load("config.txt")
+
+Missing files return MOD_UNAVAILABLE. Always free what you load. The bundle is read-only; use HostService::data_dir for persistent storage.
+FileService (mods/svc/file.h)
+
+Provides file and folder pickers, file I/O, exports and folder enumeration.
+
+A location is an opaque UTF-8 string returned by pick_*, export_file, join, or create_child. Save it and pass it back to the service. Never parse it or manually append path segments.
+
+#include "mods/svc/file.hpp"
 
 IMPORT_SERVICE(FileService, svc_file);
 
 mods::file::PickOptions options;
 options.filters.push_back({"Audio", "wav;ogg"});
 mods::file::pick_file(options, [](mods::file::PickResult result) {
-    if (result.status == MOD_OK &amp;&amp; !result.locations.empty()) {
+    if (result.status == MOD_OK && !result.locations.empty()) {
         save_location(result.locations.front());
     }
-});</code></pre>
-      <p>
-        Use <code>check</code> before reopening a saved location because removable storage or an access grant may no longer be available. <code>open</code> provides seekable streaming I/O. <code>read_all</code> allocates the entire file and should only be used when the file is small. Folder locations support <code>list</code> and child resolution through <code>join</code>. Only one picker can be open at a time.
-      </p>
-      <p>
-        <code>create_child</code> never replaces an existing file and returns <code>MOD_CONFLICT</code> if one exists. Use the returned location; document providers may adjust the requested name. <code>write_all</code> is a convenience function over <code>open</code> / <code>write</code> / <code>flush</code> / <code>close</code>.
-      </p>
-      <pre><code class="language-cpp">std::string location;
+});
+
+Use check before reopening a saved location because removable storage or an access grant may no longer be available. open provides seekable streaming I/O. read_all allocates the entire file and should only be used when the file is small. Folder locations support list and child resolution through join. Only one picker can be open at a time.
+
+create_child never replaces an existing file and returns MOD_CONFLICT if one exists. Use the returned location; document providers may adjust the requested name. write_all is a convenience function over open / write / flush / close.
+
+std::string location;
 if (mods::file::create_child(folder, "report.txt", location) == MOD_OK) {
     mods::file::write_all(location, report);
 }
@@ -523,18 +301,14 @@ mods::file::export_file(location, "report.txt", [](mods::file::PickResult result
     if (result.status == MOD_OK) {
         remember_export_destination(result.locations.front());
     }
-});</code></pre>
-      <p>
-        <code>export_file</code> copies an existing file to a user-selected destination and returns the destination location in its callback. Mod-owned persistent files belong in <code>HostService::data_dir</code>.
-      </p>
+});
 
-      <h3 id="httpservice-modssvchttp.h">
-        HttpService (<a href="../sdk/include/mods/svc/http.h"><code>mods/svc/http.h</code></a>)
-      </h3>
-      <p>
-        Asynchronous HTTPS requests supporting HTTP/2 and TLS 1.2+. C++ mods should use the helpers in <a href="../sdk/include/mods/svc/http.hpp"><code>mods/svc/http.hpp</code></a>:
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/http.hpp"
+export_file copies an existing file to a user-selected destination and returns the destination location in its callback. Mod-owned persistent files belong in HostService::data_dir.
+HttpService (mods/svc/http.h)
+
+Asynchronous HTTPS requests supporting HTTP/2 and TLS 1.2+. C++ mods should use the helpers in mods/svc/http.hpp:
+
+#include "mods/svc/http.hpp"
 
 IMPORT_SERVICE(HttpService, svc_http);
 
@@ -557,24 +331,18 @@ void fetch_manifest() {
     if (!pendingRequest) {
         handle_start_error(pendingRequest.result());
     }
-}</code></pre>
-      <p>
-        Keep the returned <code>Pending</code> alive until completion. Dropping it or calling <code>cancel</code> requests cancellation. Callbacks run on the game thread.
-      </p>
-      <p>
-        <code>Response::ok()</code> requires a 2xx status. Other HTTP statuses are valid responses, not transport errors, so always check <code>statusCode</code>. In-memory responses default to a 1 MiB limit; set <code>maxBodyBytes</code> to increase it if needed.
-      </p>
-      <p>
-        For large responses, set <code>downloadPath</code> to an absolute path in the calling mod's <code>HostService::data_dir</code> or <code>HostService::mod_dir</code>. The response is streamed to disk instead of loaded in memory. On success, the callback receives an empty <code>body</code> and the final path in <code>downloadPath</code>. Check <code>Response::ok()</code> before using the file. <code>Pending::progress()</code> reports download progress when the server provides a total size.
-      </p>
+}
 
-      <h3 id="websocketservice-modssvcwebsocket.h">
-        WebSocketService (<a href="../sdk/include/mods/svc/websocket.h"><code>mods/svc/websocket.h</code></a>)
-      </h3>
-      <p>
-        WebSocket client connections with text or binary messages. Secure <code>wss://</code> URLs are supported everywhere. Insecure <code>ws://</code> is limited to <code>localhost</code>, <code>127.0.0.1</code>, and <code>[::1]</code>.
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/websocket.hpp"
+Keep the returned Pending alive until completion. Dropping it or calling cancel requests cancellation. Callbacks run on the game thread.
+
+Response::ok() requires a 2xx status. Other HTTP statuses are valid responses, not transport errors, so always check statusCode. In-memory responses default to a 1 MiB limit; set maxBodyBytes to increase it if needed.
+
+For large responses, set downloadPath to an absolute path in the calling mod's HostService::data_dir or HostService::mod_dir. The response is streamed to disk instead of loaded in memory. On success, the callback receives an empty body and the final path in downloadPath. Check Response::ok() before using the file. Pending::progress() reports download progress when the server provides a total size.
+WebSocketService (mods/svc/websocket.h)
+
+WebSocket client connections with text or binary messages. Secure wss:// URLs are supported everywhere. Insecure ws:// is limited to localhost, 127.0.0.1, and [::1].
+
+#include "mods/svc/websocket.hpp"
 
 IMPORT_SERVICE(WebSocketService, svc_websocket);
 
@@ -595,21 +363,16 @@ MOD_EXPORT ModResult mod_update(ModError*) {
         }
     }
     return MOD_OK;
-}</code></pre>
-      <p>
-        Keep the <code>Connection</code> alive and drain <code>mods::ws::poll()</code> regularly, usually on every <code>mod_update</code> tick. A connection emits an (optional) <code>OPEN</code> event, zero to many <code>MESSAGE</code> events, and exactly one <code>CLOSED</code> event.
-      </p>
-      <p>
-        <strong>Restrictions:</strong> A mod may only open four connections at once. Messages have a 1 MiB limit by default, and may request up to 16 MiB. Unread data is limited to 16 MiB and the outbound queue to 4 MiB. <code>send</code> returns <code>MOD_CONFLICT</code> when the outbound queue is full. Dropping the <code>Connection</code> or deactivating the mod attempts to gracefully close with code 1001, until the close deadline expires.
-      </p>
+}
 
-      <h3 id="netservice-modssvcnet.h">
-        NetService (<a href="../sdk/include/mods/svc/net.h"><code>mods/svc/net.h</code></a>)
-      </h3>
-      <p>
-        Asynchronous raw TCP and UDP networking. Endpoints can be <code>tcp://host:port</code> or <code>udp://host:port</code>. TCP connections and <code>resolve</code> accept hostnames. Listeners and UDP endpoints require IP literals.
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/net.hpp"
+Keep the Connection alive and drain mods::ws::poll() regularly, usually on every mod_update tick. A connection emits an (optional) OPEN event, zero to many MESSAGE events, and exactly one CLOSED event.
+
+Restrictions: A mod may only open four connections at once. Messages have a 1 MiB limit by default, and may request up to 16 MiB. Unread data is limited to 16 MiB and the outbound queue to 4 MiB. send returns MOD_CONFLICT when the outbound queue is full. Dropping the Connection or deactivating the mod attempts to gracefully close with code 1001, until the close deadline expires.
+NetService (mods/svc/net.h)
+
+Asynchronous raw TCP and UDP networking. Endpoints can be tcp://host:port or udp://host:port. TCP connections and resolve accept hostnames. Listeners and UDP endpoints require IP literals.
+
+#include "mods/svc/net.hpp"
 
 IMPORT_SERVICE(NetService, svc_net);
 
@@ -618,9 +381,9 @@ mods::net::Socket listener;
 mods::net::Socket client;
 
 MOD_EXPORT ModResult mod_initialize(ModError*) {
-    listener = mods::net::listen("tcp://127.0.0.1:0", &amp;bound);
+    listener = mods::net::listen("tcp://127.0.0.1:0", &bound);
     client = mods::net::connect(bound.local);
-    return listener &amp;&amp; client ? MOD_OK : MOD_ERROR;
+    return listener && client ? MOD_OK : MOD_ERROR;
 }
 
 MOD_EXPORT ModResult mod_update(ModError*) {
@@ -633,34 +396,34 @@ MOD_EXPORT ModResult mod_update(ModError*) {
         }
     }
     return MOD_OK;
-}</code></pre>
-      <p>
-        <code>send</code> and <code>send_to</code> copy the payload and return <code>MOD_CONFLICT</code> when the socket's outbound queue is full. <code>stats</code> reports queued bytes, traffic, dropped inbound datagrams, and asynchronous UDP send failures.
-      </p>
-      <p>
-        <strong>Restrictions:</strong> A mod may only have 32 streams, 4 listeners, 4 UDP sockets, and 8 DNS resolutions active at once.
-      </p>
+}
 
-      <h3 id="hostservice-modssvchost.h">
-        HostService (<a href="../sdk/include/mods/svc/host.h"><code>mods/svc/host.h</code></a>)
-      </h3>
-      <p>Mod metadata and runtime interaction with the loader.</p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(HostService, svc_host);
+send and send_to copy the payload and return MOD_CONFLICT when the socket's outbound queue is full. stats reports queued bytes, traffic, dropped inbound datagrams, and asynchronous UDP send failures.
+
+Restrictions: A mod may only have 32 streams, 4 listeners, 4 UDP sockets, and 8 DNS resolutions active at once.
+HostService (mods/svc/host.h)
+
+Mod metadata and runtime interaction with the loader.
+
+C++
+
+IMPORT_SERVICE(HostService, svc_host);
 
 // Temporary mod data directory, wiped on startup
-const char* cacheDir = svc_host-&gt;mod_dir(mod_ctx);
+const char* cacheDir = svc_host->mod_dir(mod_ctx);
 
 // Persistent mod data directory
 const char* dataDir = nullptr;
-if (svc_host-&gt;data_dir(mod_ctx, &amp;dataDir) == MOD_OK) {
+if (svc_host->data_dir(mod_ctx, &dataDir) == MOD_OK) {
     // ...
 }
 
 // Report an error and disable the mod
-svc_host-&gt;fail(mod_ctx, MOD_ERROR, "something unrecoverable happened");</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local host = require("dusklight.host")
+svc_host->fail(mod_ctx, MOD_ERROR, "something unrecoverable happened");
+
+Luau
+
+local host = require("dusklight.host")
 local dataDir = host.data_dir()
 host.on_update(function()
     -- Runs every frame
@@ -668,14 +431,13 @@ end)
 host.on_shutdown(function()
     -- Runs on mod deactivation
 end)
-host.fail("something unrecoverable happened")</code></pre>
-      <p>
-        <code>get_service</code> / <code>publish_service</code> provide dynamic service lookup; see <a href="#exporting-services">Exporting Services</a>.
-      </p>
-      <p>
-        <strong>Lifecycle watches.</strong> If your mod provides a service that hands out per-caller state (registrations, callbacks, handles), watch other mods' lifecycle and drop what you hold for a mod when it detaches.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(HostService, svc_host);
+host.fail("something unrecoverable happened")
+
+get_service / publish_service provide dynamic service lookup; see Exporting Services.
+
+Lifecycle watches. If your mod provides a service that hands out per-caller state (registrations, callbacks, handles), watch other mods' lifecycle and drop what you hold for a mod when it detaches.
+
+IMPORT_SERVICE(HostService, svc_host);
 
 void on_mod_lifecycle(ModContext* ctx, ModContext* subject, const char* subject_id,
     ModLifecycleEvent event, void* user_data) {
@@ -685,56 +447,48 @@ void on_mod_lifecycle(ModContext* ctx, ModContext* subject, const char* subject_
 }
 
 uint64_t watch = 0;
-svc_host-&gt;watch_mod_lifecycle(mod_ctx, on_mod_lifecycle, nullptr, &amp;watch);</code></pre>
-      <p>
-        <code>MOD_LIFECYCLE_DETACHED</code> fires on the game thread at a lifecycle safe point, after the subject's <code>mod_shutdown</code> ran and every service dropped its state. For your own mod's teardown, use <code>mod_shutdown</code> instead.
-      </p>
+svc_host->watch_mod_lifecycle(mod_ctx, on_mod_lifecycle, nullptr, &watch);
 
-      <h3 id="hookservice-modssvchook.h">
-        HookService (<a href="../sdk/include/mods/svc/hook.h"><code>mods/svc/hook.h</code></a>)
-      </h3>
-      <p>
-        Installs hooks on game functions and resolves symbols by name. You'll rarely call it directly; use the typed helpers in <a href="../sdk/include/mods/svc/hook.hpp"><code>mods/svc/hook.hpp</code></a> described in <a href="#hooking-game-functions">Hooking Game Functions</a>.
-      </p>
+MOD_LIFECYCLE_DETACHED fires on the game thread at a lifecycle safe point, after the subject's mod_shutdown ran and every service dropped its state. For your own mod's teardown, use mod_shutdown instead.
+HookService (mods/svc/hook.h)
 
-      <h3 id="overlayservice-modssvcoverlay.h">
-        OverlayService (<a href="../sdk/include/mods/svc/overlay.h"><code>mods/svc/overlay.h</code></a>)
-      </h3>
-      <p>
-        Registers DVD file overlays at runtime: the dynamic counterpart to the static <code>overlay/</code> directory (see <a href="#asset-overlays">Asset Overlays</a>). Overlay a disc path with a file from your bundle, a file within an archive, or with a caller-owned buffer (copied on registration).
-      </p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(OverlayService, svc_overlay);
+Installs hooks on game functions and resolves symbols by name. You'll rarely call it directly; use the typed helpers in mods/svc/hook.hpp described in Hooking Game Functions.
+OverlayService (mods/svc/overlay.h)
+
+Registers DVD file overlays at runtime: the dynamic counterpart to the static overlay/ directory (see Asset Overlays). Overlay a disc path with a file from your bundle, a file within an archive, or with a caller-owned buffer (copied on registration).
+
+C++
+
+IMPORT_SERVICE(OverlayService, svc_overlay);
 
 OverlayHandle handle = 0;
-svc_overlay-&gt;add_file(mod_ctx, "/Movie/demo_movie98_00.thp", "res/replacement.thp", &amp;handle); // Replaces the demo movie
-svc_overlay-&gt;add_file(mod_ctx, "/res/Object/Kmdl/archive/bmwr/al.bmd", "res/link_model.bmd", &amp;handle); // Replaces link's model
-svc_overlay-&gt;add_buffer(mod_ctx, "/generated.txt", data, size, nullptr);
-svc_overlay-&gt;remove(mod_ctx, handle);</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local overlay = require("dusklight.overlay")
-local replacement = overlay.add_file("/Movie/demo_movie98_00.thp", "res/replacement.thp")
-replacement:remove()</code></pre>
-      <p>
-        <code>disc_path</code> must be absolute (leading <code>/</code>) and is matched against the disc case-insensitively. Paths that don't exist on the disc are added as new files. Changes are applied at the next frame boundary, and data the game already read stays in memory until the file is re-read: sometimes a scene reload, and in the worst case, a full restart.
-      </p>
-      <p>
-        Dusklight reloads core archive files during scene transitions so modifications to Link, Midna or other globally-loaded data get refreshed without a full restart.
-      </p>
-      <p>See <a href="#asset-overlays">Asset Overlays</a> for priority and conflict handling.</p>
+svc_overlay->add_file(mod_ctx, "/Movie/demo_movie98_00.thp", "res/replacement.thp", &handle); // Replaces the demo movie
+svc_overlay->add_file(mod_ctx, "/res/Object/Kmdl/archive/bmwr/al.bmd", "res/link_model.bmd", &handle); // Replaces link's model
+svc_overlay->add_buffer(mod_ctx, "/generated.txt", data, size, nullptr);
+svc_overlay->remove(mod_ctx, handle);
 
-      <h3 id="textureservice-modssvctexture.h">
-        TextureService (<a href="../sdk/include/mods/svc/texture.h"><code>mods/svc/texture.h</code></a>)
-      </h3>
-      <p>
-        Registers texture replacements at runtime: the dynamic counterpart to the static <code>textures/</code> directory (see <a href="#asset-overlays">Asset Overlays</a>). Two forms: raw texel data with an explicit key, or an encoded <code>.dds</code> / <code>.png</code> from your bundle whose filename encodes the key.
-      </p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(TextureService, svc_texture);
+Luau
+
+local overlay = require("dusklight.overlay")
+local replacement = overlay.add_file("/Movie/demo_movie98_00.thp", "res/replacement.thp")
+replacement:remove()
+
+disc_path must be absolute (leading /) and is matched against the disc case-insensitively. Paths that don't exist on the disc are added as new files. Changes are applied at the next frame boundary, and data the game already read stays in memory until the file is re-read: sometimes a scene reload, and in the worst case, a full restart.
+
+Dusklight reloads core archive files during scene transitions so modifications to Link, Midna or other globally-loaded data get refreshed without a full restart.
+
+See Asset Overlays for priority and conflict handling.
+TextureService (mods/svc/texture.h)
+
+Registers texture replacements at runtime: the dynamic counterpart to the static textures/ directory (see Asset Overlays). Two forms: raw texel data with an explicit key, or an encoded .dds / .png from your bundle whose filename encodes the key.
+
+C++
+
+IMPORT_SERVICE(TextureService, svc_texture);
 
 // Encoded file; filename follows the replacement naming convention.
 TextureReplacementHandle handle = 0;
-svc_texture-&gt;register_file(mod_ctx, "res/tex1_32x32_$_6.png", &amp;handle);
+svc_texture->register_file(mod_ctx, "res/tex1_32x32_$_6.png", &handle);
 
 // Raw data: match by texel-data pointer or by content hash (TEXTURE_KEY_SOURCE).
 TextureKey key = TEXTURE_KEY_INIT;
@@ -743,65 +497,62 @@ key.pointer = someTexObj.data;
 TextureData data = TEXTURE_DATA_INIT;
 data.data = pixels; data.size = pixelsSize;
 data.width = 32; data.height = 32; data.gx_format = GX_TF_RGBA8_PC;
-svc_texture-&gt;register_data(mod_ctx, &amp;key, &amp;data, nullptr);
+svc_texture->register_data(mod_ctx, &key, &data, nullptr);
 
-svc_texture-&gt;unregister(mod_ctx, handle);</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local texture = require("dusklight.texture")
+svc_texture->unregister(mod_ctx, handle);
+
+Luau
+
+local texture = require("dusklight.texture")
 local replacement = texture.register_file("res/tex1_32x32_$_6.png")
-replacement:unregister()</code></pre>
-      <p>
-        Filenames use the same Dolphin-style convention as the user's <code>texture_replacements</code> directory: <code>tex1_{w}x{h}_{texhash}[_{tluthash}]_{fmt}.dds|.png</code>, where hashes may be <code>$</code> (wildcard). <code>_mipN</code> sidecar files next to a registered file are picked up automatically. Files are decoded lazily on first use by the renderer; raw data is copied at registration. Registrations follow your mod's lifecycle.
-      </p>
-      <p>See <a href="#asset-overlays">Asset Overlays</a> for priority and conflict handling.</p>
+replacement:unregister()
 
-      <h3 id="configservice-modssvcconfig.h">
-        ConfigService (<a href="../sdk/include/mods/svc/config.h"><code>mods/svc/config.h</code></a>)
-      </h3>
-      <p>
-        Persistent, mod-scoped configuration variables. Each var is stored in the user's <code>config.json</code> under <code>mod.&lt;escaped mod id&gt;.&lt;name&gt;</code> (escaping: <code>.</code> → <code>_</code>, <code>_</code> → <code>__</code>, so <code>com.example.my_mod</code> becomes <code>com_example_my__mod</code>), next to the host's own settings.
-      </p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(ConfigService, svc_config);
+Filenames use the same Dolphin-style convention as the user's texture_replacements directory: tex1_{w}x{h}_{texhash}[_{tluthash}]_{fmt}.dds|.png, where hashes may be $ (wildcard). _mipN sidecar files next to a registered file are picked up automatically. Files are decoded lazily on first use by the renderer; raw data is copied at registration. Registrations follow your mod's lifecycle.
+
+See Asset Overlays for priority and conflict handling.
+ConfigService (mods/svc/config.h)
+
+Persistent, mod-scoped configuration variables. Each var is stored in the user's config.json under mod.<escaped mod id>.<name> (escaping: . → _, _ → __, so com.example.my_mod becomes com_example_my__mod), next to the host's own settings.
+
+C++
+
+IMPORT_SERVICE(ConfigService, svc_config);
 
 ConfigVarDesc desc = CONFIG_VAR_DESC_INIT;
 desc.name = "speedMultiplier";  // 1-64 chars from [A-Za-z0-9_-]; "enabled" is reserved
 desc.type = CONFIG_VAR_FLOAT;
 desc.default_float = 1.0;
 ConfigVarHandle var = 0;
-svc_config-&gt;register_var(mod_ctx, &amp;desc, &amp;var);
+svc_config->register_var(mod_ctx, &desc, &var);
 
 double speed = 1.0;
-svc_config-&gt;get_float(mod_ctx, var, &amp;speed);
-svc_config-&gt;set_float(mod_ctx, var, 2.0);
+svc_config->get_float(mod_ctx, var, &speed);
+svc_config->set_float(mod_ctx, var, 2.0);
 
 // Optional: get notified when the value changes.
 void on_speed_changed(ModContext* ctx, ConfigVarHandle var, const ConfigVarValue* value,
     const ConfigVarValue* previous, void* user_data) {
-    /* value-&gt;float_value is the new value, previous-&gt;float_value the old one */
+    /* value->float_value is the new value, previous->float_value the old one */
 }
-svc_config-&gt;subscribe(mod_ctx, var, on_speed_changed, nullptr, nullptr);</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local config = require("dusklight.config")
+svc_config->subscribe(mod_ctx, var, on_speed_changed, nullptr, nullptr);
+
+Luau
+
+local config = require("dusklight.config")
 local speed = config.register({ name = "speedMultiplier", type = "float", default = 1.0 })
 speed:subscribe(function(value, previous)
     -- React to the new value.
 end)
-speed:set(2.0)</code></pre>
-      <p>
-        Types: <code>CONFIG_VAR_BOOL</code> (<code>bool</code>), <code>CONFIG_VAR_INT</code> (<code>int64_t</code>), <code>CONFIG_VAR_FLOAT</code> (<code>double</code>), <code>CONFIG_VAR_STRING</code> (UTF-8; <code>get_string</code> copies into a caller buffer, pass a <code>NULL</code> buffer with size 0 to query the length). Accessors are typed and must match the registration.
-      </p>
-      <p>
-        Change callbacks fire on the game thread whenever the value changes at runtime (your own <code>set_*</code> calls included). Writes that store the same value are silent. Values applied from <code>config.json</code> or <code>--cvar</code> at registration do <strong>not</strong> fire callbacks; read the value after <code>register_var</code> for the starting state.
-      </p>
+speed:set(2.0)
 
-      <h3 id="saveservice-modssvcsave.h">
-        SaveService (<a href="../sdk/include/mods/svc/save.h"><code>mods/svc/save.h</code></a>)
-      </h3>
-      <p>
-        Allows reading and writing binary blobs associated with save slots. Blobs are scoped to your mod and the active game mode's save file. A mod may store up to <code>SAVE_BLOB_BUDGET_BYTES</code> per slot.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(SaveService, svc_save);
+Types: CONFIG_VAR_BOOL (bool), CONFIG_VAR_INT (int64_t), CONFIG_VAR_FLOAT (double), CONFIG_VAR_STRING (UTF-8; get_string copies into a caller buffer, pass a NULL buffer with size 0 to query the length). Accessors are typed and must match the registration.
+
+Change callbacks fire on the game thread whenever the value changes at runtime (your own set_* calls included). Writes that store the same value are silent. Values applied from config.json or --cvar at registration do not fire callbacks; read the value after register_var for the starting state.
+SaveService (mods/svc/save.h)
+
+Allows reading and writing binary blobs associated with save slots. Blobs are scoped to your mod and the active game mode's save file. A mod may store up to SAVE_BLOB_BUDGET_BYTES per slot.
+
+IMPORT_SERVICE(SaveService, svc_save);
 
 struct MySaveData {
     uint32_t version;
@@ -809,28 +560,23 @@ struct MySaveData {
 };
 
 MySaveData state{1, 42};
-svc_save-&gt;set_blob(mod_ctx, "state", &amp;state, sizeof(state));
+svc_save->set_blob(mod_ctx, "state", &state, sizeof(state));
 
 MySaveData loaded{};
 size_t loadedSize = sizeof(loaded);
-if (svc_save-&gt;get_blob(mod_ctx, "state", &amp;loaded, &amp;loadedSize) == MOD_OK &amp;&amp;
+if (svc_save->get_blob(mod_ctx, "state", &loaded, &loadedSize) == MOD_OK &&
     loadedSize == sizeof(loaded)) {
     apply_state(loaded);
-}</code></pre>
-      <p>
-        <code>set_blob</code>, <code>get_blob</code>, and <code>delete_blob</code> operate on the current slot, which is available after creating or loading a save and unavailable at file select. Blob changes are written with the next game save. File-select copy and erase operations update the blob data as well. Use <code>peek_blob</code> to read the calling mod's data from any slot in the active save file. Pass a <code>NULL</code> buffer to either read function to query the blob size.
-      </p>
-      <p>
-        <code>observe_saves</code> registers callbacks for new, loaded, and written saves. New-save callbacks run after the slot's blobs are cleared. Observers are removed automatically when the mod is detached, so the output handle is only needed for manual unregistration. Save callbacks run on the game thread.
-      </p>
+}
 
-      <h3 id="stageservice-modssvcstage.h">
-        StageService (<a href="../sdk/include/mods/svc/stage.h"><code>mods/svc/stage.h</code></a>)
-      </h3>
-      <p>
-        Allows making changes to a stage's "stage info" (contents of .dzs/.dzr files). (Currently only supports editing actor nodes.)
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(StageService, svc_stage);
+set_blob, get_blob, and delete_blob operate on the current slot, which is available after creating or loading a save and unavailable at file select. Blob changes are written with the next game save. File-select copy and erase operations update the blob data as well. Use peek_blob to read the calling mod's data from any slot in the active save file. Pass a NULL buffer to either read function to query the blob size.
+
+observe_saves registers callbacks for new, loaded, and written saves. New-save callbacks run after the slot's blobs are cleared. Observers are removed automatically when the mod is detached, so the output handle is only needed for manual unregistration. Save callbacks run on the game thread.
+StageService (mods/svc/stage.h)
+
+Allows making changes to a stage's "stage info" (contents of .dzs/.dzr files). (Currently only supports editing actor nodes.)
+
+IMPORT_SERVICE(StageService, svc_stage);
 
 stage_actor_data_class record = {
     "carry00",
@@ -841,13 +587,14 @@ stage_actor_data_class record = {
 };
 
 StageActorHandle handle{};
-svc_stage-&gt;patch_actor(mod_ctx, "F_SP102", 0, -1, record_crc, &amp;record, sizeof(record), &amp;handle);</code></pre>
-      <pre><code class="language-cpp">StageActorHandle handle{};
-svc_stage-&gt;delete_actor(mod_ctx, "F_SP102", 0, -1, record_crc, &amp;handle);</code></pre>
-      <p>
-        Patch or remove actors from the original actor list as the room loads. Given records must be of either <code>stage_actor_data_class</code> or <code>stage_tgsc_data_class</code> types. <code>record_crc</code> is the CRC-32 of the unmodified original record used to identify the record to replace or remove.
-      </p>
-      <pre><code class="language-cpp">stage_actor_data_class record = {
+svc_stage->patch_actor(mod_ctx, "F_SP102", 0, -1, record_crc, &record, sizeof(record), &handle);
+
+StageActorHandle handle{};
+svc_stage->delete_actor(mod_ctx, "F_SP102", 0, -1, record_crc, &handle);
+
+Patch or remove actors from the original actor list as the room loads. Given records must be of either stage_actor_data_class or stage_tgsc_data_class types. record_crc is the CRC-32 of the unmodified original record used to identify the record to replace or remove.
+
+stage_actor_data_class record = {
     "carry00",
     0xFF000000,
     cXyz(0.0f, 0.0f, 0.0f),
@@ -856,94 +603,87 @@ svc_stage-&gt;delete_actor(mod_ctx, "F_SP102", 0, -1, record_crc, &amp;handle);<
 };
 
 StageActorHandle handle{};
-svc_stage-&gt;add_actor(mod_ctx, "F_SP102", 0, -1, &amp;record, sizeof(record), &amp;handle);</code></pre>
-      <p>
-        Add a new actor to the actor list as the room loads. Given records must be of either <code>stage_actor_data_class</code> or <code>stage_tgsc_data_class</code> types.
-      </p>
-      <p>
-        Stage names may contain up to 8 characters. For patches and deletions, room <code>0xff</code> and layer <code>-1</code> match any room or layer; additions require a specific room. Edits are removed when the mod is detached. If multiple mods edit the same record, the later-loaded mod wins.
-      </p>
+svc_stage->add_actor(mod_ctx, "F_SP102", 0, -1, &record, sizeof(record), &handle);
 
-      <h3 id="uiservice-modssvcui.h">
-        UiService (<a href="../sdk/include/mods/svc/ui.h"><code>mods/svc/ui.h</code></a>)
-      </h3>
-      <p>
-        Integrate seamlessly with Dusklight's UI system: add controls and buttons to your mod's detail pane in the Mods window, create custom windows and modal dialogs, apply custom RCSS stylesheets (anywhere!), and add menu bar tabs.
-      </p>
-      <p>
-        <strong>Mod panel:</strong> Registers or replaces the panel rendered in your mod's detail pane; <code>build</code> runs every time the detail content is rebuilt, and <code>update</code> runs every frame while that mod is selected. While your mod is selected, the detail pane carries your mod's id as a <code>mod-id</code> attribute (like custom window roots), so scoped RCSS can target it (e.g. <code>[mod-id="com.example.mod"]</code>).
-      </p>
-      <p><strong>C++</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(UiService, svc_ui);
+Add a new actor to the actor list as the room loads. Given records must be of either stage_actor_data_class or stage_tgsc_data_class types.
+
+Stage names may contain up to 8 characters. For patches and deletions, room 0xff and layer -1 match any room or layer; additions require a specific room. Edits are removed when the mod is detached. If multiple mods edit the same record, the later-loaded mod wins.
+UiService (mods/svc/ui.h)
+
+Integrate seamlessly with Dusklight's UI system: add controls and buttons to your mod's detail pane in the Mods window, create custom windows and modal dialogs, apply custom RCSS stylesheets (anywhere!), and add menu bar tabs.
+
+Mod panel: Registers or replaces the panel rendered in your mod's detail pane; build runs every time the detail content is rebuilt, and update runs every frame while that mod is selected. While your mod is selected, the detail pane carries your mod's id as a mod-id attribute (like custom window roots), so scoped RCSS can target it (e.g. [mod-id="com.example.mod"]).
+
+C++
+
+IMPORT_SERVICE(UiService, svc_ui);
 
 UiElementHandle statusText = 0;
 
 ModResult build(ModContext*, UiElementHandle panel, void*, ModError*) {
-    svc_ui-&gt;pane_add_section(mod_ctx, panel, "Status");
-    svc_ui-&gt;pane_add_text(mod_ctx, panel, "starting...", &amp;statusText);
-    svc_ui-&gt;pane_add_progress(mod_ctx, panel, 0.5f, nullptr);
+    svc_ui->pane_add_section(mod_ctx, panel, "Status");
+    svc_ui->pane_add_text(mod_ctx, panel, "starting...", &statusText);
+    svc_ui->pane_add_progress(mod_ctx, panel, 0.5f, nullptr);
     return MOD_OK;
 }
 
 ModResult update(ModContext*, void*, ModError*) {
-    svc_ui-&gt;elem_set_text(mod_ctx, statusText, "running");
+    svc_ui->elem_set_text(mod_ctx, statusText, "running");
     return MOD_OK;
 }
 
 UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT;
 panel.build = build;
 panel.update = update;
-svc_ui-&gt;register_mods_panel(mod_ctx, &amp;panel);</code></pre>
-      <p><strong>Luau</strong></p>
-      <pre><code class="language-lua">local ui = require("dusklight.ui")
+svc_ui->register_mods_panel(mod_ctx, &panel);
+
+Luau
+
+local ui = require("dusklight.ui")
 ui.register_mods_panel({
     build = function(panel)
         panel:add_section("Status")
         panel:add_text("running")
     end,
-})</code></pre>
-      <p>
-        Element setters must match the element kind: <code>elem_set_text</code> / <code>elem_set_rml</code> on text rows, and <code>elem_set_progress</code> on progress bars. <code>elem_set_class</code> sets or clears an RCSS class on any element handle, for styling via scoped or per-window RCSS. A non-<code>MOD_OK</code> result from <code>build</code> / <code>update</code> fails your mod, as do exceptions thrown from any UI callback.
-      </p>
-      <p>
-        <strong>Controls:</strong> <code>pane_add_control</code> adds an input row described by a <code>UiControlDesc</code>: <code>UI_CONTROL_BUTTON</code>, <code>UI_CONTROL_GROUP</code>, <code>UI_CONTROL_TOGGLE</code>, <code>UI_CONTROL_NUMBER</code>, <code>UI_CONTROL_STRING</code>, <code>UI_CONTROL_SELECT</code>, <code>UI_CONTROL_COLOR</code>, <code>UI_CONTROL_FILE_PICKER</code>, <code>UI_CONTROL_ICON_BUTTON</code>, or <code>UI_CONTROL_DROPDOWN</code>. Bind values with callbacks or directly to a config var.
-      </p>
-      <pre><code class="language-cpp">UiControlDesc control = UI_CONTROL_DESC_INIT;
+})
+
+Element setters must match the element kind: elem_set_text / elem_set_rml on text rows, and elem_set_progress on progress bars. elem_set_class sets or clears an RCSS class on any element handle, for styling via scoped or per-window RCSS. A non-MOD_OK result from build / update fails your mod, as do exceptions thrown from any UI callback.
+
+Controls: pane_add_control adds an input row described by a UiControlDesc: UI_CONTROL_BUTTON, UI_CONTROL_GROUP, UI_CONTROL_TOGGLE, UI_CONTROL_NUMBER, UI_CONTROL_STRING, UI_CONTROL_SELECT, UI_CONTROL_COLOR, UI_CONTROL_FILE_PICKER, UI_CONTROL_ICON_BUTTON, or UI_CONTROL_DROPDOWN. Bind values with callbacks or directly to a config var.
+
+UiControlDesc control = UI_CONTROL_DESC_INIT;
 control.kind = UI_CONTROL_TOGGLE;
 control.label = "Enable rainbows";
 control.help_rml = "Shown in the help pane while focused.";
 control.binding = UI_BINDING_CONFIG_VAR;
-control.config_var = myBoolVar;  // from svc_config-&gt;register_var
-svc_ui-&gt;pane_add_control(mod_ctx, pane, &amp;control, nullptr);
+control.config_var = myBoolVar;  // from svc_config->register_var
+svc_ui->pane_add_control(mod_ctx, pane, &control, nullptr);
 
 UiRowDesc rowDesc = UI_ROW_DESC_INIT;
 rowDesc.align = UI_ROW_ALIGN_CENTER;
 UiElementHandle row = 0;
-svc_ui-&gt;pane_add_row(mod_ctx, pane, &amp;rowDesc, &amp;row);
+svc_ui->pane_add_row(mod_ctx, pane, &rowDesc, &row);
 
 UiControlDesc play = UI_CONTROL_DESC_INIT;
 play.kind = UI_CONTROL_ICON_BUTTON;
 play.icon = "play_arrow";
 play.label = "Play";
 play.on_pressed = play_track;
-svc_ui-&gt;pane_add_control(mod_ctx, row, &amp;play, nullptr);</code></pre>
-      <p>
-        <code>UI_BINDING_CONFIG_VAR</code> wires persistence, change notifications, and the modified indicator automatically. The var type must match the control: <code>TOGGLE</code> = bool, <code>NUMBER</code>, <code>SELECT</code>, and <code>DROPDOWN</code> = int, <code>STRING</code>, <code>COLOR</code>, and <code>FILE_PICKER</code> = string. Float vars are not bindable; use callbacks and convert. <code>help_rml</code> and <code>SELECT</code> option lists render in a help pane, so <code>SELECT</code> controls are only available inside window tabs.
-      </p>
-      <p>
-        <code>pane_add_group</code> adds a category button to a window tab's left pane. Focusing the button clears the paired right pane and calls the group's build callback with that pane, which is useful for organizing related controls without adding more tabs.
-      </p>
-      <p>
-        <code>pane_add_row</code> adds a horizontal container that other controls may be nested inside.
-      </p>
-      <p>
-        <strong>Lists:</strong> <code>pane_add_list</code> adds a scrollable virtualized list of items that can be efficiently updated and filtered. Keys must be unique and remain stable across replacements.
-      </p>
-      <pre><code class="language-cpp">UiListHandle locationList = 0;
+svc_ui->pane_add_control(mod_ctx, row, &play, nullptr);
+
+UI_BINDING_CONFIG_VAR wires persistence, change notifications, and the modified indicator automatically. The var type must match the control: TOGGLE = bool, NUMBER, SELECT, and DROPDOWN = int, STRING, COLOR, and FILE_PICKER = string. Float vars are not bindable; use callbacks and convert. help_rml and SELECT option lists render in a help pane, so SELECT controls are only available inside window tabs.
+
+pane_add_group adds a category button to a window tab's left pane. Focusing the button clears the paired right pane and calls the group's build callback with that pane, which is useful for organizing related controls without adding more tabs.
+
+pane_add_row adds a horizontal container that other controls may be nested inside.
+
+Lists: pane_add_list adds a scrollable virtualized list of items that can be efficiently updated and filtered. Keys must be unique and remain stable across replacements.
+
+UiListHandle locationList = 0;
 
 void replace_locations(std::string_view query) {
-    std::vector&lt;UiListItem&gt; items;
-    for (uint64_t i = 0; i &lt; locations.size(); ++i) {
+    std::vector<UiListItem> items;
+    for (uint64_t i = 0; i < locations.size(); ++i) {
         if (matches(locations[i], query)) {
             UiListItem item = UI_LIST_ITEM_INIT;
             item.key = i;
@@ -951,11 +691,11 @@ void replace_locations(std::string_view query) {
             items.push_back(item);
         }
     }
-    svc_ui-&gt;list_set_items(mod_ctx, locationList, items.data(), items.size());
+    svc_ui->list_set_items(mod_ctx, locationList, items.data(), items.size());
 }
 
 void set_filter(ModContext*, void*, const UiControlValue* value) {
-    replace_locations(value-&gt;string_value);
+    replace_locations(value->string_value);
 }
 
 bool location_selected(ModContext*, UiListHandle, uint64_t key, void*) {
@@ -968,18 +708,18 @@ filter.label = "Filter";
 filter.get = get_filter;
 filter.set = set_filter;
 filter.string_set_mode = UI_STRING_SET_ON_CHANGE; /* invoke `set` while typing */
-svc_ui-&gt;pane_add_control(mod_ctx, pane, &amp;filter, nullptr);
+svc_ui->pane_add_control(mod_ctx, pane, &filter, nullptr);
 
 UiListDesc list = UI_LIST_DESC_INIT;
 /* items may be passed as a part of list creation, or set afterwards */
 list.on_pressed = location_pressed;
 list.is_selected = location_selected;
-svc_ui-&gt;pane_add_list(mod_ctx, pane, &amp;list, &amp;locationList);
-replace_locations(""); /* calls `list_set_items` */</code></pre>
-      <p>
-        <strong>Windows:</strong> <code>window_push</code> pushes a tabbed two-pane window onto the document stack and shows it. Each tab's <code>build</code> receives the window handle plus fresh left and right pane handles on every activation. The optional per-tab <code>update</code> runs each frame while that tab is active. <code>on_closed</code> fires when the window is destroyed. <code>desc.rcss</code> optionally styles that window's document only; custom windows carry the owning mod's id as a <code>mod-id</code> attribute on the window root, so scoped RCSS can target your specific mod's windows (e.g. <code>window[mod-id="com.example.mod"]</code>).
-      </p>
-      <pre><code class="language-cpp">UiTabDesc tabs[1] = {UI_TAB_DESC_INIT};
+svc_ui->pane_add_list(mod_ctx, pane, &list, &locationList);
+replace_locations(""); /* calls `list_set_items` */
+
+Windows: window_push pushes a tabbed two-pane window onto the document stack and shows it. Each tab's build receives the window handle plus fresh left and right pane handles on every activation. The optional per-tab update runs each frame while that tab is active. on_closed fires when the window is destroyed. desc.rcss optionally styles that window's document only; custom windows carry the owning mod's id as a mod-id attribute on the window root, so scoped RCSS can target your specific mod's windows (e.g. window[mod-id="com.example.mod"]).
+
+UiTabDesc tabs[1] = {UI_TAB_DESC_INIT};
 tabs[0].title = "Options";
 tabs[0].build = build_options_tab;
 
@@ -988,17 +728,17 @@ desc.tabs = tabs;
 desc.tab_count = 1;
 desc.on_closed = options_window_closed;
 UiWindowHandle window = 0;
-svc_ui-&gt;window_push(mod_ctx, &amp;desc, &amp;window);</code></pre>
-      <p>
-        <strong>Dialogs:</strong> <code>dialog_push</code> shows a modal dialog. <code>variant</code> picks the style, <code>icon</code> optionally overrides the variant's default icon, and actions become buttons. The optional <code>build</code> callback allows you to add controls to a pane between the body and actions. It uses the same text, progress, and control builders as panels.
-      </p>
-      <pre><code class="language-cpp">ModResult build_dialog(ModContext*, UiElementHandle pane, void*, ModError*) {
+svc_ui->window_push(mod_ctx, &desc, &window);
+
+Dialogs: dialog_push shows a modal dialog. variant picks the style, icon optionally overrides the variant's default icon, and actions become buttons. The optional build callback allows you to add controls to a pane between the body and actions. It uses the same text, progress, and control builders as panels.
+
+ModResult build_dialog(ModContext*, UiElementHandle pane, void*, ModError*) {
     UiControlDesc input = UI_CONTROL_DESC_INIT;
     input.kind = UI_CONTROL_STRING;
     input.label = "Name";
     input.get = get_name;
     input.set = set_name;
-    return svc_ui-&gt;pane_add_control(mod_ctx, pane, &amp;input, nullptr);
+    return svc_ui->pane_add_control(mod_ctx, pane, &input, nullptr);
 }
 
 UiDialogAction action = UI_DIALOG_ACTION_INIT;
@@ -1009,133 +749,104 @@ action.is_disabled = is_save_disabled;
 UiDialogDesc dialog = UI_DIALOG_DESC_INIT;
 dialog.title = "New Preset";
 dialog.body_rml = "Choose a name for the preset.";
-dialog.actions = &amp;action;
+dialog.actions = &action;
 dialog.action_count = 1;
 dialog.build = build_dialog;
-svc_ui-&gt;dialog_push(mod_ctx, &amp;dialog, nullptr);</code></pre>
-      <p>
-        After an action's <code>on_pressed</code>, the dialog closes unless the action sets <code>keep_open</code>. It can then be closed later (or immediately) with <code>dialog_close</code>. Cancel fires <code>on_dismiss</code> and always closes. <code>dialog_set_body</code> and <code>dialog_set_icon</code> mutate a live dialog.
-      </p>
-      <p>
-        <strong>Toasts:</strong> <code>push_toast</code> enqueues a notification. Titles and bodies accept RML. The optional <code>type</code> is applied as an RCSS class; <code>warning</code> uses the built-in warning appearance, and mods can define their own types. A duration of 0 uses the default of 5 seconds.
-      </p>
-      <p>
-        Toasts have a <code>mod-id</code> attribute, so <code>UI_SCOPE_OVERLAY</code> styles can use selectors such as <code>toast[mod-id="com.example.randomizer"].success</code>.
-      </p>
-      <pre><code class="language-cpp">UiToastDesc toast = UI_TOAST_DESC_INIT;
+svc_ui->dialog_push(mod_ctx, &dialog, nullptr);
+
+After an action's on_pressed, the dialog closes unless the action sets keep_open. It can then be closed later (or immediately) with dialog_close. Cancel fires on_dismiss and always closes. dialog_set_body and dialog_set_icon mutate a live dialog.
+
+Toasts: push_toast enqueues a notification. Titles and bodies accept RML. The optional type is applied as an RCSS class; warning uses the built-in warning appearance, and mods can define their own types. A duration of 0 uses the default of 5 seconds.
+
+Toasts have a mod-id attribute, so UI_SCOPE_OVERLAY styles can use selectors such as toast[mod-id="com.example.randomizer"].success.
+
+UiToastDesc toast = UI_TOAST_DESC_INIT;
 toast.type = "success";
 toast.title_rml = "Randomizer";
-toast.body_rml = "&lt;span&gt;Seed loaded successfully.&lt;/span&gt;";
+toast.body_rml = "<span>Seed loaded successfully.</span>";
 toast.duration_ms = 3000;
-svc_ui-&gt;push_toast(mod_ctx, &amp;toast);</code></pre>
-      <p>
-        <strong>Menu bar tabs:</strong> <code>register_menu_tab</code> adds a tab to the in-game menu bar. <code>on_selected</code> fires when the user activates the tab: typically you'd push a window from it. The tab is removed by <code>unregister_menu_tab</code>, or automatically when the mod is disabled.
-      </p>
-      <p>
-        <strong>Custom styles:</strong> <code>register_styles(scope, rcss, &amp;handle)</code> applies an RCSS stylesheet to every document of a scope: existing documents restyle immediately, and future ones pick it up when created. <code>register_styles_file(scope, path, &amp;handle)</code> reads the sheet from your bundle's <code>res/</code> directory. Scopes are <code>UI_SCOPE_PRELAUNCH</code>, <code>UI_SCOPE_WINDOW</code>, <code>UI_SCOPE_MENU_BAR</code>, <code>UI_SCOPE_OVERLAY</code>, <code>UI_SCOPE_TOUCH_CONTROLS</code>, and <code>UI_SCOPE_GRAPHICS_TUNER</code>. Sheets apply after host styles and may override them. Scope selectors tightly (use <code>[mod-id="..."]</code>!), especially for <code>UI_SCOPE_WINDOW</code>, unless changing host UI is intentional.
-      </p>
+svc_ui->push_toast(mod_ctx, &toast);
 
-      <h3 id="windowservice-modssvcwindow.h">
-        WindowService (<a href="../sdk/include/mods/svc/window.h"><code>mods/svc/window.h</code></a>)
-      </h3>
-      <p>
-        Allows creating new windows that can be rendered to via <code>GfxService</code>.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(WindowService, svc_window);
+Menu bar tabs: register_menu_tab adds a tab to the in-game menu bar. on_selected fires when the user activates the tab: typically you'd push a window from it. The tab is removed by unregister_menu_tab, or automatically when the mod is disabled.
+
+Custom styles: register_styles(scope, rcss, &handle) applies an RCSS stylesheet to every document of a scope: existing documents restyle immediately, and future ones pick it up when created. register_styles_file(scope, path, &handle) reads the sheet from your bundle's res/ directory. Scopes are UI_SCOPE_PRELAUNCH, UI_SCOPE_WINDOW, UI_SCOPE_MENU_BAR, UI_SCOPE_OVERLAY, UI_SCOPE_TOUCH_CONTROLS, and UI_SCOPE_GRAPHICS_TUNER. Sheets apply after host styles and may override them. Scope selectors tightly (use [mod-id="..."]!), especially for UI_SCOPE_WINDOW, unless changing host UI is intentional.
+WindowService (mods/svc/window.h)
+
+Allows creating new windows that can be rendered to via GfxService.
+
+IMPORT_SERVICE(WindowService, svc_window);
 
 WindowDesc desc = WINDOW_DESC_INIT;
 desc.title = "My auxiliary view";
 desc.on_event = on_window_event;
 WindowHandle window = 0;
-svc_window-&gt;create_window(mod_ctx, &amp;desc, &amp;window);</code></pre>
-      <p>
-        Window callbacks run on the game thread. A close event is only a request; call <code>destroy_window</code> when the mod is ready to close it. A window attached to a GfxService present target cannot be destroyed until that target is unregistered. Only one present target may be attached to a WindowService window at a time.
-      </p>
-      <p>
-        New windows are hidden by default so a mod can finish attaching graphics before calling <code>show_window</code>.
-      </p>
+svc_window->create_window(mod_ctx, &desc, &window);
 
-      <h3 id="gfxservice-modssvcgfx.h">
-        GfxService (<a href="../sdk/include/mods/svc/gfx.h"><code>mods/svc/gfx.h</code></a>)
-      </h3>
-      <p><strong>Requires <code>add_mod(... FEATURES webgpu)</code></strong></p>
-      <p>
-        Direct WebGPU access at various stages of the rendering pipeline. Mods use the <code>wgpu*</code> C API (via <a href="https://github.com/webgpu-native/webgpu-headers/blob/main/webgpu.h"><code>webgpu/webgpu.h</code></a>) for custom draws and compute dispatches. Mods must manage their own WebGPU state, including pipelines and bind groups.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(GfxService, svc_gfx);
+Window callbacks run on the game thread. A close event is only a request; call destroy_window when the mod is ready to close it. A window attached to a GfxService present target cannot be destroyed until that target is unregistered. Only one present target may be attached to a WindowService window at a time.
+
+New windows are hidden by default so a mod can finish attaching graphics before calling show_window.
+GfxService (mods/svc/gfx.h)
+
+Requires add_mod(... FEATURES webgpu)
+
+Direct WebGPU access at various stages of the rendering pipeline. Mods use the wgpu* C API (via webgpu/webgpu.h) for custom draws and compute dispatches. Mods must manage their own WebGPU state, including pipelines and bind groups.
+
+IMPORT_SERVICE(GfxService, svc_gfx);
 
 GfxDeviceInfo info = GFX_DEVICE_INFO_INIT;
-svc_gfx-&gt;get_device_info(mod_ctx, &amp;info);</code></pre>
-      <p>
-        <code>register_stage_hook</code> runs a game-thread callback during frame recording. The public stages are:
-      </p>
-      <ul>
-        <li><code>GFX_STAGE_SCENE_BEGIN</code>: world camera window after camera/projection/light setup</li>
-        <li><code>GFX_STAGE_SCENE_AFTER_TERRAIN</code>: after terrain/shadow lists, before object and translucent lists</li>
-        <li><code>GFX_STAGE_SCENE_AFTER_OPAQUE</code>: after sky/terrain/object opaque lists, before translucent lists</li>
-        <li><code>GFX_STAGE_FRAME_BEFORE_HUD</code>: 3D scene and wipe are complete, before 2D/HUD lists</li>
-        <li><code>GFX_STAGE_FRAME_AFTER_HUD</code>: full game scene, including HUD</li>
-      </ul>
-      <p>
-        Inside a stage callback, record work with <code>push_draw</code>, stream per-frame data with <code>push_verts</code>, <code>push_indices</code>, <code>push_uniform</code>, or <code>push_storage</code>, snapshot the current frame with <code>resolve_pass</code>, and use <code>create_pass</code> / <code>resolve_pass</code> for temporary offscreen passes. Draw callbacks run later on the render worker thread with the live <code>WGPURenderPassEncoder</code>; they may use only their <code>GfxDrawContext</code> handles and raw <code>wgpu*</code> calls. Compute callbacks registered with <code>register_compute_type</code> follow the same worker-thread rule and run on the frame command encoder.
-      </p>
-      <p>
-        <strong>GfxService 1.3</strong>: set <code>GfxResolveDesc.normal</code> to request a view-space normal snapshot. The first request enables the normal attachment for the next frame, then stays enabled until quit. Normal snapshots are unavailable in WebGPU compatibility mode or offscreen passes.
-      </p>
-      <p>
-        Scene attachment changes alter <code>GfxDrawContext.layout.key</code>. Create scene pipelines from the draw callback's layout and rebuild lazily when its key changes. See the included demo gfx mods for examples.
-      </p>
-      <p>
-        All WGPU handles from the service are borrowed. Resolved target views are valid for the current frame only. GPU objects created by a mod are owned by that mod and should be released in <code>mod_shutdown</code>.
-      </p>
+svc_gfx->get_device_info(mod_ctx, &info);
 
-      <h4 id="external-presentation">External presentation</h4>
-      <p>
-        GfxService supports external presentation ("present targets") backed by either a WindowService window (via <code>register_window_present_target</code>) or a plain <code>WGPUSurface</code> (via <code>register_present_target</code>).
-      </p>
-      <pre><code class="language-cpp">GfxPresentTargetDesc target_desc = GFX_PRESENT_TARGET_DESC_INIT;
+register_stage_hook runs a game-thread callback during frame recording. The public stages are:
+
+    GFX_STAGE_SCENE_BEGIN: world camera window after camera/projection/light setup
+    GFX_STAGE_SCENE_AFTER_TERRAIN: after terrain/shadow lists, before object and translucent lists
+    GFX_STAGE_SCENE_AFTER_OPAQUE: after sky/terrain/object opaque lists, before translucent lists
+    GFX_STAGE_FRAME_BEFORE_HUD: 3D scene and wipe are complete, before 2D/HUD lists
+    GFX_STAGE_FRAME_AFTER_HUD: full game scene, including HUD
+
+Inside a stage callback, record work with push_draw, stream per-frame data with push_verts, push_indices, push_uniform, or push_storage, snapshot the current frame with resolve_pass, and use create_pass / resolve_pass for temporary offscreen passes. Draw callbacks run later on the render worker thread with the live WGPURenderPassEncoder; they may use only their GfxDrawContext handles and raw wgpu* calls. Compute callbacks registered with register_compute_type follow the same worker-thread rule and run on the frame command encoder.
+
+GfxService 1.3: set GfxResolveDesc.normal to request a view-space normal snapshot. The first request enables the normal attachment for the next frame, then stays enabled until quit. Normal snapshots are unavailable in WebGPU compatibility mode or offscreen passes.
+
+Scene attachment changes alter GfxDrawContext.layout.key. Create scene pipelines from the draw callback's layout and rebuild lazily when its key changes. See the included demo gfx mods for examples.
+
+All WGPU handles from the service are borrowed. Resolved target views are valid for the current frame only. GPU objects created by a mod are owned by that mod and should be released in mod_shutdown.
+External presentation
+
+GfxService supports external presentation ("present targets") backed by either a WindowService window (via register_window_present_target) or a plain WGPUSurface (via register_present_target).
+
+GfxPresentTargetDesc target_desc = GFX_PRESENT_TARGET_DESC_INIT;
 target_desc.render = render_auxiliary_view;
 GfxPresentTargetHandle target = 0;
-svc_gfx-&gt;register_window_present_target(mod_ctx, window, &amp;target_desc, &amp;target);
+svc_gfx->register_window_present_target(mod_ctx, window, &target_desc, &target);
 
 // From a stage callback:
-svc_gfx-&gt;push_present(mod_ctx, target, &amp;payload, sizeof(payload));</code></pre>
-      <p>
-        For WindowService windows, the surface is automatically reconfigured on window size changes. For plain <code>WBPUSurface</code>s, <code>resize_present_target</code> must be used to resize.
-      </p>
-      <p>
-        To create a <code>WGPUSurface</code> manually, <code>GfxDeviceInfo</code> holds the <code>WGPUInstance</code> and <code>WGPUAdapter</code> which can be used with <code>wgpuInstanceCreateSurface</code> and a chained <code>WGPUSurfaceSource*</code> struct.
-      </p>
-      <p>
-        <code>push_present</code> must be called every frame from a GfxService stage callback. If surface was lost, <code>push_present</code> returns <code>MOD_ERROR</code>. Unregister and re-register the target before trying again.
-      </p>
+svc_gfx->push_present(mod_ctx, target, &payload, sizeof(payload));
 
-      <h3 id="cameraservice-modssvccamera.h">
-        CameraService (<a href="../sdk/include/mods/svc/camera.h"><code>mods/svc/camera.h</code></a>)
-      </h3>
-      <p>
-        Converts a game view provided by a render callback into WebGPU-convention camera data. Matrix fields are column-major <code>float[16]</code> values using the matrix * column-vector convention (transpose of the game's row-major <code>Mtx</code> / <code>Mtx44</code> layout), ready to copy into WGSL <code>mat4x4f</code> uniforms.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(CameraService, svc_camera);
+For WindowService windows, the surface is automatically reconfigured on window size changes. For plain WBPUSurfaces, resize_present_target must be used to resize.
+
+To create a WGPUSurface manually, GfxDeviceInfo holds the WGPUInstance and WGPUAdapter which can be used with wgpuInstanceCreateSurface and a chained WGPUSurfaceSource* struct.
+
+push_present must be called every frame from a GfxService stage callback. If surface was lost, push_present returns MOD_ERROR. Unregister and re-register the target before trying again.
+CameraService (mods/svc/camera.h)
+
+Converts a game view provided by a render callback into WebGPU-convention camera data. Matrix fields are column-major float[16] values using the matrix * column-vector convention (transpose of the game's row-major Mtx / Mtx44 layout), ready to copy into WGSL mat4x4f uniforms.
+
+IMPORT_SERVICE(CameraService, svc_camera);
 
 CameraInfo camera = CAMERA_INFO_INIT;
-if (svc_camera-&gt;get_camera(mod_ctx, game_view, &amp;camera) == MOD_OK) {
+if (svc_camera->get_camera(mod_ctx, game_view, &camera) == MOD_OK) {
     // camera.view_from_world, camera.proj_from_view, camera.eye, ...
-}</code></pre>
-      <p>
-        <code>get_camera</code> returns <code>MOD_UNAVAILABLE</code> while the view is not a valid perspective camera, such as before the first in-game frame. Projection matrices match the renderer's WebGPU clip convention and renderer depth convention (reversed-Z by default).
-      </p>
-      <p>
-        Camera operators allow overriding the main camera. When an operator callback returns true, its values replace the camera state for the current frame. Register and unregister using <code>register_camera_operator</code> / <code>unregister_camera_operator</code>.
-      </p>
+}
 
-      <h3 id="gamemodeservice-modssvcgame_mode.h">
-        GameModeService (<a href="../sdk/include/mods/svc/game_mode.h"><code>mods/svc/game_mode.h</code></a>)
-      </h3>
-      <p>
-        Allows a mod to register a game mode with callbacks for key gameplay and save lifecycle events. Registered game modes appear in the prelaunch menu. Game modes may use a unique set of saves by configuring <code>save_name</code>; leave it empty to use the vanilla <code>gczelda2</code> save.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(LogService, svc_log);
+get_camera returns MOD_UNAVAILABLE while the view is not a valid perspective camera, such as before the first in-game frame. Projection matrices match the renderer's WebGPU clip convention and renderer depth convention (reversed-Z by default).
+
+Camera operators allow overriding the main camera. When an operator callback returns true, its values replace the camera state for the current frame. Register and unregister using register_camera_operator / unregister_camera_operator.
+GameModeService (mods/svc/game_mode.h)
+
+Allows a mod to register a game mode with callbacks for key gameplay and save lifecycle events. Registered game modes appear in the prelaunch menu. Game modes may use a unique set of saves by configuring save_name; leave it empty to use the vanilla gczelda2 save.
+
+IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(GameModeService, svc_game_mode);
 
@@ -1146,14 +857,14 @@ DEFINE_HOOK(fopAcM_createItem, CreateItem);
 static HookAction my_function_hook(ModContext* ctx, void* args, void*, void*) {
     // If we wish to have this hook only run while the gamemode is registered, we need to hook the function from the
     // gamemode's onActivatedFunction, and uninstall the hook during the onDeactivatedFunction. Example below.
-    // Alternatively, check with `svc_game_mode-&gt;is_active(mod_ctx, MY_GAME_MODE_ID, &amp;active) == MOD_OK &amp;&amp; active`.
+    // Alternatively, check with `svc_game_mode->is_active(mod_ctx, MY_GAME_MODE_ID, &active) == MOD_OK && active`.
     return HOOK_CONTINUE;
 }
 
 ModResult on_game_mode_activated(void*, ModError* outError) {
     // Setup the gamemode, Add any hooks that are gamemode specific
     // Overlay any files that are gamemode specific
-    ModResult result = mods::hook_add_pre&lt;CreateItem&gt;(svc_hook, my_function_hook);
+    ModResult result = mods::hook_add_pre<CreateItem>(svc_hook, my_function_hook);
     if (result != MOD_OK) {
         return mods::set_error(outError, result, "failed to install fopAcM_createItem hook");
     }
@@ -1163,7 +874,7 @@ ModResult on_game_mode_activated(void*, ModError* outError) {
 ModResult on_game_mode_deactivated(void*, ModError* outError) {
     // Uninstall any hooks that are gamemode specific
     // Remove any file overlays that are gamemode specific
-    ModResult result = mods::hook_uninstall&lt;CreateItem&gt;();
+    ModResult result = mods::hook_uninstall<CreateItem>();
     if (result != MOD_OK) {
         return mods::set_error(outError, result, "failed to uninstall fopAcM_createItem hook");
     }
@@ -1185,11 +896,11 @@ const GameModeDesc gameModeDesc = {
     .on_deactivated = on_game_mode_deactivated,
     .on_save_loaded = on_save_loaded,
 };
-svc_game_mode-&gt;register_game_mode(mod_ctx, &amp;gameModeDesc);</code></pre>
-      <p>
-        A game mode can also open UI for per-save settings when creating a new file. The state begins as <code>GAME_MODE_STATE_PENDING</code> and remains valid until the mod selects <code>PROCEED</code> or <code>RETURN</code>.
-      </p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(GameModeService, svc_game_mode);
+svc_game_mode->register_game_mode(mod_ctx, &gameModeDesc);
+
+A game mode can also open UI for per-save settings when creating a new file. The state begins as GAME_MODE_STATE_PENDING and remains valid until the mod selects PROCEED or RETURN.
+
+IMPORT_SERVICE(GameModeService, svc_game_mode);
 IMPORT_SERVICE(UiService, svc_ui);
 
 ModResult on_new_save_select(void*, GameModeNewSaveState* state, ModError* outError) {
@@ -1209,10 +920,10 @@ ModResult on_new_save_select(void*, GameModeNewSaveState* state, ModError* outEr
         desc.help_rml = "Play Button";
         desc.on_pressed = [](ModContext* ctx, void* userdata) {
             *newSaveState = GAME_MODE_STATE_PROCEED;
-            svc_ui-&gt;window_close(ctx, *static_cast&lt;UiWindowHandle*&gt;(userdata));
+            svc_ui->window_close(ctx, *static_cast<UiWindowHandle*>(userdata));
         };
-        desc.user_data = &amp;windowHandle;
-        svc_ui-&gt;pane_add_control(mod_ctx, leftPane, &amp;desc, nullptr);
+        desc.user_data = &windowHandle;
+        svc_ui->pane_add_control(mod_ctx, leftPane, &desc, nullptr);
         return MOD_OK;
     };
 
@@ -1226,7 +937,7 @@ ModResult on_new_save_select(void*, GameModeNewSaveState* state, ModError* outEr
         }
     };
 
-    ModResult result = svc_ui-&gt;window_push(mod_ctx, &amp;desc, &amp;windowHandle);
+    ModResult result = svc_ui->window_push(mod_ctx, &desc, &windowHandle);
     if (result != MOD_OK) {
         return mods::set_error(outError, result, "failed to open new-save settings");
     }
@@ -1240,15 +951,13 @@ const GameModeDesc gameModeDesc = {
     .save_name = "my-unique-save",
     .on_new_save_select = on_new_save_select,
 };
-svc_game_mode-&gt;register_game_mode(mod_ctx, &amp;gameModeDesc);</code></pre>
+svc_game_mode->register_game_mode(mod_ctx, &gameModeDesc);
 
-      <h3 id="actorservice-modssvcactor.h">
-        ActorService (<code>mods/svc/actor.h</code>)
-      </h3>
-      <p>
-        A service that manages registering and creating custom actors. These actors will be run by the game as if they are part of the engine. These actors can be created by the game either by its 16-bit actor name, or a 7-character long name that can be loaded by a stage.
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/actor.h"
+ActorService (mods/svc/actor.h)
+
+A service that manages registering and creating custom actors. These actors will be run by the game as if they are part of the engine. These actors can be created by the game either by its 16-bit actor name, or a 7-character long name that can be loaded by a stage.
+
+#include "mods/svc/actor.h"
 IMPORT_SERVICE(ActorService, svc_actor);
 
 class myActor_c : public fopAc_ac_c {};
@@ -1298,7 +1007,7 @@ ActorProfileDesc profDesc = {
     .is_delete_function = myActor_IsDelete,
     .draw_function = myActor_Draw,
 };
-svc_actor-&gt;register_actor(mod_ctx, &amp;profDesc, &amp;actor_name, &amp;actor_handle);
+svc_actor->register_actor(mod_ctx, &profDesc, &actor_name, &actor_handle);
 
 // Spawn the actor at the player's position
 fopAc_ac_c* plr = dComIfGp_getPlayer(0);
@@ -1307,191 +1016,149 @@ if (plr) {
         .parameters = 0,
         .argument = 0,
         .room_num = fopAcM_GetRoomNo(plr),
-        .position = {plr-&gt;current.pos.x, plr-&gt;current.pos.y, plr-&gt;current.pos.z},
-        .angle = {plr-&gt;current.angle.x, plr-&gt;current.angle.y, plr-&gt;current.angle.z},
+        .position = {plr->current.pos.x, plr->current.pos.y, plr->current.pos.z},
+        .angle = {plr->current.angle.x, plr->current.angle.y, plr->current.angle.z},
         .scale = {1.0f, 1.0f, 1.0f}
     };
     ActorId created_actor_id;
-    svc_actor-&gt;create_actor(mod_ctx, actor_name, &amp;spawnParams, &amp;created_actor_id);
-}</code></pre>
-      <p>See <code>mods/custom_actor_demo</code> for a more complete example.</p>
+    svc_actor->create_actor(mod_ctx, actor_name, &spawnParams, &created_actor_id);
+}
 
-      <hr />
+See mods/custom_actor_demo for a more complete example.
+Hooking Game Functions
 
-      <h2 id="hooking-game-functions">Hooking Game Functions</h2>
-      <p><strong>Requires <code>add_mod(... FEATURES game)</code></strong></p>
-      <p>
-        Mods may hook the vast majority of game functions, including file-local static, private and virtual functions. <a href="../sdk/include/mods/svc/hook.hpp"><code>mods/svc/hook.hpp</code></a> provides typed helpers over the hook service:
-      </p>
-      <pre><code class="language-cpp">#include "mods/svc/hook.hpp"
+Requires add_mod(... FEATURES game)
+
+Mods may hook the vast majority of game functions, including file-local static, private and virtual functions. mods/svc/hook.hpp provides typed helpers over the hook service:
+
+#include "mods/svc/hook.hpp"
 
 IMPORT_SERVICE(HookService, svc_hook);
 
-DEFINE_HOOK(&amp;daAlink_c::posMove, LinkPosMove);
-DEFINE_HOOK(&amp;daAlink_c::execute, LinkExecute);</code></pre>
-      <p>
-        Every hook target must be <strong>declared</strong> at namespace scope with <code>DEFINE_HOOK</code> (a target you can name in C++) or <code>DEFINE_HOOK_SYMBOL</code> (a symbol name).
-      </p>
+DEFINE_HOOK(&daAlink_c::posMove, LinkPosMove);
+DEFINE_HOOK(&daAlink_c::execute, LinkExecute);
 
-      <h3 id="pre-hooks">Pre-hooks</h3>
-      <p>
-        Run before the original. Return <code>HOOK_SKIP_ORIGINAL</code> to cancel it (post-hooks still run).
-      </p>
-      <pre><code class="language-cpp">HookAction on_pos_move_pre(ModContext*, void* args, void* retval, void* userdata) {
-    daAlink_c* link = mods::arg&lt;daAlink_c*&gt;(args, 0);  // arg 0 is `this`
-    if (link-&gt;shape_angle.y &gt; 10000) {
+Every hook target must be declared at namespace scope with DEFINE_HOOK (a target you can name in C++) or DEFINE_HOOK_SYMBOL (a symbol name).
+Pre-hooks
+
+Run before the original. Return HOOK_SKIP_ORIGINAL to cancel it (post-hooks still run).
+
+HookAction on_pos_move_pre(ModContext*, void* args, void* retval, void* userdata) {
+    daAlink_c* link = mods::arg<daAlink_c*>(args, 0);  // arg 0 is `this`
+    if (link->shape_angle.y > 10000) {
         return HOOK_SKIP_ORIGINAL;
     }
     return HOOK_CONTINUE;
 }
 
-mods::hook::add_pre&lt;LinkPosMove&gt;(on_pos_move_pre);</code></pre>
+mods::hook::add_pre<LinkPosMove>(on_pos_move_pre);
 
-      <h3 id="post-hooks">Post-hooks</h3>
-      <p>
-        Run after the original (or after a replace-hook, or after a cancelled original). <code>retval</code> points to the return value, if any.
-      </p>
-      <pre><code class="language-cpp">void on_pos_move_post(ModContext*, void* args, void* retval, void* userdata) { ... }
+Post-hooks
 
-mods::hook::add_post&lt;LinkPosMove&gt;(on_pos_move_post);</code></pre>
+Run after the original (or after a replace-hook, or after a cancelled original). retval points to the return value, if any.
 
-      <h3 id="replace-hooks">Replace-hooks</h3>
-      <p>
-        Substitute the original entirely. Call through to it via the declaration's <code>g_orig</code> if needed:
-      </p>
-      <pre><code class="language-cpp">void on_execute_replace(ModContext*, void* args, void* retval, void*) {
-    int result = LinkExecute::g_orig(mods::arg&lt;daAlink_c*&gt;(args, 0));
+void on_pos_move_post(ModContext*, void* args, void* retval, void* userdata) { ... }
+
+mods::hook::add_post<LinkPosMove>(on_pos_move_post);
+
+Replace-hooks
+
+Substitute the original entirely. Call through to it via the declaration's g_orig if needed:
+
+void on_execute_replace(ModContext*, void* args, void* retval, void*) {
+    int result = LinkExecute::g_orig(mods::arg<daAlink_c*>(args, 0));
     if (retval != nullptr) {
-        *static_cast&lt;int*&gt;(retval) = result;
+        *static_cast<int*>(retval) = result;
     }
 }
 
-mods::hook::replace&lt;LinkExecute&gt;(on_execute_replace);</code></pre>
-      <p>
-        By default a second replace-hook on the same function is a conflict; <code>HookOptions</code> (<code>replace_policy</code>, <code>priority</code>, <code>userdata</code>) controls this and callback ordering. Multiple mods can attach pre/post hooks to the same function independently.
-      </p>
+mods::hook::replace<LinkExecute>(on_execute_replace);
 
-      <h3 id="hooking-by-name">Hooking by name</h3>
-      <p>
-        Functions you can't name in C++ (file-local statics, private class members, anything not in a header) can be hooked by symbol name instead. You must supply the signature along with the name.
-      </p>
-      <pre><code class="language-cpp">DEFINE_HOOK_SYMBOL("daAlink_hookshotAtHitCallBack",
+By default a second replace-hook on the same function is a conflict; HookOptions (replace_policy, priority, userdata) controls this and callback ordering. Multiple mods can attach pre/post hooks to the same function independently.
+Hooking by name
+
+Functions you can't name in C++ (file-local statics, private class members, anything not in a header) can be hooked by symbol name instead. You must supply the signature along with the name.
+
+DEFINE_HOOK_SYMBOL("daAlink_hookshotAtHitCallBack",
     void(fopAc_ac_c*, dCcD_GObjInf*, fopAc_ac_c*, dCcD_GObjInf*), HookshotHit);
 
-mods::hook::add_pre&lt;HookshotHit&gt;(on_hookshot_hit_pre);
+mods::hook::add_pre<HookshotHit>(on_hookshot_hit_pre);
 ...
-HookshotHit::g_orig(link, atObjInf, target, tgObjInf);  // call through to the original</code></pre>
-      <p>Class member functions must include <code>Class*</code> as the first argument.</p>
-      <p>There are three ways to refer to a function by symbol:</p>
-      <ul>
-        <li>
-          <strong>Display names</strong> (<code>daAlink_c::posMove</code>, <code>fapGm_Before</code>): the qualified name with no parameter list. Since they have no signature, overloads (and file-local statics sharing a name) return <code>MOD_CONFLICT</code>.
-        </li>
-        <li>
-          <strong>Decorated names</strong> (<code>_ZN9daAlink_c7posMoveEv</code> / <code>?posMove@daAlink_c@@...</code>): the platform's mangled name, like you'd pass to dlsym(). Useful for overloads, but must be specified separately for Windows (<code>#ifdef _MSVC_LANG</code>) and other platforms.
-        </li>
-        <li>
-          <strong>Translation unit aliases</strong> (<code>src/d/actor/d_a_b_gnd.cpp#action</code>): the source path relative to the repository root, followed by <code>#</code> and then the function display name without parameters. This allows disambiguating static functions with the same name across different source files.
-        </li>
-      </ul>
-      <p>
-        Installing fails with <code>MOD_UNAVAILABLE</code> when it didn't resolve (missing, ambiguous, or no symbol manifest). Unlike <code>DEFINE_HOOK</code>, the signature is <strong>not</strong> compiler-checked: a mismatched signature will corrupt the call.
-      </p>
+HookshotHit::g_orig(link, atObjInf, target, tgObjInf);  // call through to the original
 
-      <h3 id="reading-and-writing-arguments">Reading and writing arguments</h3>
-      <p>
-        <code>args</code> is an array of pointers to the arguments. For member functions, index 0 is <code>this</code>; parameters follow in declaration order.
-      </p>
-      <pre><code class="language-cpp">T  value = mods::arg&lt;T&gt;(args, n);      // copy
-T&amp; ref   = mods::arg_ref&lt;T&gt;(args, n);  // read/write reference</code></pre>
-      <pre><code class="language-cpp">DEFINE_HOOK(fopAcM_createItem, CreateItem);
+Class member functions must include Class* as the first argument.
+
+There are three ways to refer to a function by symbol:
+
+    Display names (daAlink_c::posMove, fapGm_Before): the qualified name with no parameter list. Since they have no signature, overloads (and file-local statics sharing a name) return MOD_CONFLICT.
+    Decorated names (_ZN9daAlink_c7posMoveEv / ?posMove@daAlink_c@@...): the platform's mangled name, like you'd pass to dlsym(). Useful for overloads, but must be specified separately for Windows (#ifdef _MSVC_LANG) and other platforms.
+    Translation unit aliases (src/d/actor/d_a_b_gnd.cpp#action): the source path relative to the repository root, followed by # and then the function display name without parameters. This allows disambiguating static functions with the same name across different source files.
+
+Installing fails with MOD_UNAVAILABLE when it didn't resolve (missing, ambiguous, or no symbol manifest). Unlike DEFINE_HOOK, the signature is not compiler-checked: a mismatched signature will corrupt the call.
+Reading and writing arguments
+
+args is an array of pointers to the arguments. For member functions, index 0 is this; parameters follow in declaration order.
+
+T  value = mods::arg<T>(args, n);      // copy
+T& ref   = mods::arg_ref<T>(args, n);  // read/write reference
+
+DEFINE_HOOK(fopAcM_createItem, CreateItem);
 
 // fpc_ProcID fopAcM_createItem(..., int itemNo, ...): turn heart drops into green rupees
 HookAction on_create_item_pre(ModContext*, void* args, void*, void*) {
-    int&amp; itemNo = mods::arg_ref&lt;int&gt;(args, 1);
+    int& itemNo = mods::arg_ref<int>(args, 1);
     if (itemNo == dItemNo_HEART_e) {
         itemNo = dItemNo_GREEN_RUPEE_e;
     }
     return HOOK_CONTINUE;
 }
 
-mods::hook::add_pre&lt;CreateItem&gt;(on_create_item_pre);</code></pre>
-      <p>
-        For reference parameters (e.g. <code>const cXyz&amp; pos</code>), <code>arg_ref&lt;cXyz&gt;</code> yields a direct reference.
-      </p>
+mods::hook::add_pre<CreateItem>(on_create_item_pre);
 
-      <hr />
+For reference parameters (e.g. const cXyz& pos), arg_ref<cXyz> yields a direct reference.
+Asset Overlays
 
-      <h2 id="asset-overlays">Asset Overlays</h2>
-      <p>
-        Files placed under <code>overlay/</code> in the <code>.dusk</code> archive override game files at the corresponding path, equivalent to replacing files in the .iso. This requires no code: an archive with just <code>mod.json</code> and <code>overlay/</code> is a complete mod. To replace a file within an <code>.arc</code> archive, replace the archive suffix with a directory and place the replacement at its path within the archive.
-      </p>
-      <ul>
-        <li><code>overlay/Audiores/Stream/menu_select.ast</code> replaces the main title's audio stream.</li>
-        <li><code>overlay/res/Layout/main2D/main2d/timg/midona64.bti</code> replaces Midna's UI icon inside <code>main2D.arc</code>.</li>
-      </ul>
-      <p>
-        Files placed under <code>textures/</code> register as texture replacements, and act just like the user's general <code>texture_replacements/</code> directory: Dolphin-style naming, matched by texture hash (<code>tex1_{w}x{h}_{texhash}[_{tluthash}]_{fmt}.dds|.png</code>, <code>$</code> as a hash wildcard). Subdirectories are scanned recursively; only the filename needs to match.
-      </p>
-      <p>
-        Both mechanisms are tied to the mod's lifecycle: disabling the mod removes its overrides (files revert to the disc contents on their next open; added files stop existing), and reloading serves the new bundle's content. However, game data the engine already read stays as-is until it is loaded again, which may require a scene change or, in the worst case, a full restart. Texture replacements usually take effect immediately.
-      </p>
-      <p>
-        If multiple sources replace the same file or texture, the last one wins: runtime registrations override static <code>textures/</code> or <code>overlay/</code> files, and later-loaded mods override earlier ones. Cross-mod conflicts log warnings. <strong>All</strong> mod-provided texture replacements override the user's <code>texture_replacements/</code>.
-      </p>
-      <p>
-        To configure overlays and texture replacements at runtime instead, see <a href="#overlayservice-modssvcoverlayh">OverlayService</a> and <a href="#textureservice-modssvctextureh">TextureService</a>.
-      </p>
+Files placed under overlay/ in the .dusk archive override game files at the corresponding path, equivalent to replacing files in the .iso. This requires no code: an archive with just mod.json and overlay/ is a complete mod. To replace a file within an .arc archive, replace the archive suffix with a directory and place the replacement at its path within the archive.
 
-      <hr />
+    overlay/Audiores/Stream/menu_select.ast replaces the main title's audio stream.
+    overlay/res/Layout/main2D/main2d/timg/midona64.bti replaces Midna's UI icon inside main2D.arc.
 
-      <h2 id="runtime-lifecycle">Runtime Lifecycle</h2>
-      <p>
-        Mods can be disabled, re-enabled, and reloaded at runtime without restarting the game (the enabled state persists as the <code>mod.&lt;escaped id&gt;.enabled</code> config var). Write your mod assuming this happens:
-      </p>
-      <ul>
-        <li>
-          <strong>Disable</strong> calls <code>mod_shutdown</code>, removes your hooks, services, overlays, and texture replacements (both static and runtime-registered), and unloads your library.
-        </li>
-        <li>
-          <strong>Enable</strong> and <strong>Reload</strong> load a <em>fresh copy</em> of your library, imports are re-resolved, and <code>mod_initialize</code> runs again. You never see a second <code>mod_initialize</code> on the same image, so just make <code>mod_shutdown</code> release anything the loader doesn't manage for you (threads, files, game-side state you mutated).
-        </li>
-        <li>
-          <strong>Reload</strong> additionally re-reads the <code>.dusk</code> from disk, picking up a rebuilt library and changed assets. This is the fast iteration loop during development: rebuild, click Reload.
-        </li>
-      </ul>
-      <p>
-        <strong>Dependents restart too.</strong> Disabling or reloading a mod that exports services shuts down the mods importing them first (in reverse dependency order) and brings them back afterward. A mod whose <em>required</em> provider is disabled stays suspended and resumes automatically when the provider returns. Mods with an <em>optional</em> import of a disabled provider restart with that import null.
-      </p>
-      <p>
-        <strong>One caution for hooks:</strong> lifecycle changes are applied between frames, which is safe for hooks on functions that return every frame (effectively everything you'd normally hook). Avoid hooking a function that stays on the stack for the whole session (e.g. the outermost main loop); a mod that does cannot be safely unloaded.
-      </p>
+Files placed under textures/ register as texture replacements, and act just like the user's general texture_replacements/ directory: Dolphin-style naming, matched by texture hash (tex1_{w}x{h}_{texhash}[_{tluthash}]_{fmt}.dds|.png, $ as a hash wildcard). Subdirectories are scanned recursively; only the filename needs to match.
 
-      <hr />
+Both mechanisms are tied to the mod's lifecycle: disabling the mod removes its overrides (files revert to the disc contents on their next open; added files stop existing), and reloading serves the new bundle's content. However, game data the engine already read stays as-is until it is loaded again, which may require a scene change or, in the worst case, a full restart. Texture replacements usually take effect immediately.
 
-      <h2 id="error-handling">Error Handling</h2>
-      <p>
-        Service calls report failure through <code>ModResult</code> return values (<code>MOD_OK</code>, <code>MOD_UNAVAILABLE</code>, <code>MOD_INVALID_ARGUMENT</code>, ...). Lifecycle exports additionally receive a <code>ModError*</code>: fill it (e.g. with <code>mods::set_error(error, code, "message")</code>) and return the code, and the loader disables the mod and shows the message to the user.
-      </p>
-      <pre><code class="language-cpp">MOD_EXPORT ModResult mod_initialize(ModError* error) {
+If multiple sources replace the same file or texture, the last one wins: runtime registrations override static textures/ or overlay/ files, and later-loaded mods override earlier ones. Cross-mod conflicts log warnings. All mod-provided texture replacements override the user's texture_replacements/.
+
+To configure overlays and texture replacements at runtime instead, see OverlayService and TextureService.
+Runtime Lifecycle
+
+Mods can be disabled, re-enabled, and reloaded at runtime without restarting the game (the enabled state persists as the mod.<escaped id>.enabled config var). Write your mod assuming this happens:
+
+    Disable calls mod_shutdown, removes your hooks, services, overlays, and texture replacements (both static and runtime-registered), and unloads your library.
+    Enable and Reload load a fresh copy of your library, imports are re-resolved, and mod_initialize runs again. You never see a second mod_initialize on the same image, so just make mod_shutdown release anything the loader doesn't manage for you (threads, files, game-side state you mutated).
+    Reload additionally re-reads the .dusk from disk, picking up a rebuilt library and changed assets. This is the fast iteration loop during development: rebuild, click Reload.
+
+Dependents restart too. Disabling or reloading a mod that exports services shuts down the mods importing them first (in reverse dependency order) and brings them back afterward. A mod whose required provider is disabled stays suspended and resumes automatically when the provider returns. Mods with an optional import of a disabled provider restart with that import null.
+
+One caution for hooks: lifecycle changes are applied between frames, which is safe for hooks on functions that return every frame (effectively everything you'd normally hook). Avoid hooking a function that stays on the stack for the whole session (e.g. the outermost main loop); a mod that does cannot be safely unloaded.
+Error Handling
+
+Service calls report failure through ModResult return values (MOD_OK, MOD_UNAVAILABLE, MOD_INVALID_ARGUMENT, ...). Lifecycle exports additionally receive a ModError*: fill it (e.g. with mods::set_error(error, code, "message")) and return the code, and the loader disables the mod and shows the message to the user.
+
+MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (!load_my_data()) {
         return mods::set_error(error, MOD_ERROR, "failed to load data");
     }
     return MOD_OK;
-}</code></pre>
-      <p>
-        Throwing exceptions out of lifecycle functions also disables the mod (they are caught by the loader), but prefer explicit results.
-      </p>
+}
 
-      <hr />
+Throwing exceptions out of lifecycle functions also disables the mod (they are caught by the loader), but prefer explicit results.
+Advanced
+Exporting Services
 
-      <h2 id="advanced">Advanced</h2>
+Mods may export services of their own, permitting framework mods and cross-mod integration. Define the interface in a header both mods share:
 
-      <h3 id="exporting-services">Exporting Services</h3>
-      <p>
-        Mods may export services of their own, permitting framework mods and cross-mod integration. Define the interface in a header both mods share:
-      </p>
-      <pre><code class="language-cpp">// my_mod_api.h
+// my_mod_api.h
 #include "mods/api.h"
 
 #define MY_MOD_SERVICE_ID "com.example.my_mod.api"
@@ -1505,79 +1172,65 @@ typedef struct MyModService {
 
 #ifdef __cplusplus
 #include "mods/service.hpp"
-template &lt;&gt;
-struct mods::ServiceTraits&lt;MyModService&gt; {
+template <>
+struct mods::ServiceTraits<MyModService> {
     static constexpr const char* id = MY_MOD_SERVICE_ID;
     static constexpr uint16_t major_version = MY_MOD_SERVICE_MAJOR;
     static constexpr uint16_t minor_version = MY_MOD_SERVICE_MINOR;
 };
-#endif</code></pre>
-      <p><strong>Provider:</strong></p>
-      <pre><code class="language-cpp">ModResult do_thing(ModContext* ctx, int value) { ... }
+#endif
+
+Provider:
+
+ModResult do_thing(ModContext* ctx, int value) { ... }
 
 constexpr MyModService g_service{
     .header = SERVICE_HEADER(MyModService, MY_MOD_SERVICE_MAJOR, MY_MOD_SERVICE_MINOR),
     .do_thing = do_thing,
 };
-EXPORT_SERVICE(g_service);</code></pre>
-      <p><strong>Consumer:</strong></p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(MyModService, svc_my_mod);
+EXPORT_SERVICE(g_service);
+
+Consumer:
+
+IMPORT_SERVICE(MyModService, svc_my_mod);
 // or IMPORT_OPTIONAL_SERVICE if the dependency is optional
 
-svc_my_mod-&gt;do_thing(mod_ctx, 42);</code></pre>
-      <p>
-        The loader registers all exports before resolving any imports, so declaration order between mods doesn't matter. Note that the <code>ctx</code> a provider receives identifies the <em>calling</em> mod.
-      </p>
+svc_my_mod->do_thing(mod_ctx, 42);
 
-      <h4 id="dependencies-between-mods">Dependencies between mods</h4>
-      <p>
-        Service imports are also dependency declarations: the loader initializes mods in dependency order, so by the time your <code>mod_initialize</code> runs, every mod you import services from (required <em>or</em> optional) has already finished its own <code>mod_initialize</code>. This includes deferred services: a service the provider publishes during its initialization resolves into your import slot just like a static export.
-      </p>
-      <p>Consequences of that contract:</p>
-      <ul>
-        <li>
-          If a provider fails to load, every mod that <em>requires</em> one of its services is disabled too, with an error naming the provider. Optional imports of a failed provider simply resolve to <code>NULL</code>.
-        </li>
-        <li>
-          Mods whose <strong>required</strong> imports form a cycle all fail to load. If the cycle runs through an <strong>optional</strong> import, the loader breaks it there: the optional import still resolves, but its provider may not be initialized yet when you run.
-        </li>
-        <li>
-          <code>svc_host-&gt;get_service(...)</code> is outside this system. It sees whatever is published at call time and gives no initialization-order guarantee, which also makes it the escape hatch for intentionally cyclic designs.
-        </li>
-      </ul>
-      <p>
-        Mods shut down in reverse initialization order, so services you import remain safe to call from <code>mod_shutdown</code>.
-      </p>
-      <p>Rules for providers:</p>
-      <ul>
-        <li>Service IDs are global and use reverse-DNS names (e.g. <code>com.mydomain.mod.service</code>)</li>
-        <li>Every function pointer covered by your declared minor version must be populated.</li>
-        <li>
-          Within a major version, only append fields; never reorder, remove, or repurpose them. Breaking changes require a major bump (which is, in effect, a new service).
-        </li>
-        <li>
-          Only one provider per <code>(id, major)</code> pair may be registered; duplicates are load errors.
-        </li>
-      </ul>
-      <p>
-        For services whose construction can't happen at static-init time, declare the export with <code>EXPORT_DEFERRED_SERVICE(...)</code> and publish the pointer later via <code>svc_host-&gt;publish_service(...)</code>. Consumers can fetch services dynamically with <code>svc_host-&gt;get_service(...)</code>; prefer manifest imports whenever possible, since they give the loader dependency information and fail fast with good errors.
-      </p>
+The loader registers all exports before resolving any imports, so declaration order between mods doesn't matter. Note that the ctx a provider receives identifies the calling mod.
+Dependencies between mods
 
-      <h3 id="native-runtime-libraries">Native Runtime Libraries</h3>
-      <p>
-        <code>RUNTIME_LIBRARIES</code> passed to <code>add_mod</code> are packaged beside the mod's native module in <code>lib/&lt;platform&gt;/</code>. Dusklight extracts the whole directory before loading the mod, so libraries linked by the mod resolve normally. The SDK links the mod itself with <code>$ORIGIN</code> on Linux and <code>@loader_path</code> on Apple platforms; runtime libraries with their own non-system dependencies must also be built with origin-relative lookup paths. On Windows, Dusklight uses an isolated DLL search rooted at this directory.
-      </p>
-      <pre><code class="language-cmake">add_mod(my_mod
+Service imports are also dependency declarations: the loader initializes mods in dependency order, so by the time your mod_initialize runs, every mod you import services from (required or optional) has already finished its own mod_initialize. This includes deferred services: a service the provider publishes during its initialization resolves into your import slot just like a static export.
+
+Consequences of that contract:
+
+    If a provider fails to load, every mod that requires one of its services is disabled too, with an error naming the provider. Optional imports of a failed provider simply resolve to NULL.
+    Mods whose required imports form a cycle all fail to load. If the cycle runs through an optional import, the loader breaks it there: the optional import still resolves, but its provider may not be initialized yet when you run.
+    svc_host->get_service(...) is outside this system. It sees whatever is published at call time and gives no initialization-order guarantee, which also makes it the escape hatch for intentionally cyclic designs.
+
+Mods shut down in reverse initialization order, so services you import remain safe to call from mod_shutdown.
+
+Rules for providers:
+
+    Service IDs are global and use reverse-DNS names (e.g. com.mydomain.mod.service)
+    Every function pointer covered by your declared minor version must be populated.
+    Within a major version, only append fields; never reorder, remove, or repurpose them. Breaking changes require a major bump (which is, in effect, a new service).
+    Only one provider per (id, major) pair may be registered; duplicates are load errors.
+
+For services whose construction can't happen at static-init time, declare the export with EXPORT_DEFERRED_SERVICE(...) and publish the pointer later via svc_host->publish_service(...). Consumers can fetch services dynamically with svc_host->get_service(...); prefer manifest imports whenever possible, since they give the loader dependency information and fail fast with good errors.
+Native Runtime Libraries
+
+RUNTIME_LIBRARIES passed to add_mod are packaged beside the mod's native module in lib/<platform>/. Dusklight extracts the whole directory before loading the mod, so libraries linked by the mod resolve normally. The SDK links the mod itself with $ORIGIN on Linux and @loader_path on Apple platforms; runtime libraries with their own non-system dependencies must also be built with origin-relative lookup paths. On Windows, Dusklight uses an isolated DLL search rooted at this directory.
+
+add_mod(my_mod
         SOURCES src/mod.cpp
         MOD_JSON mod.json
-        RUNTIME_LIBRARIES "${VENDOR_RUNTIME_LIBRARY}")</code></pre>
-      <p>SDKs that load plugins by directory can pass them the absolute runtime path from the current HostService:</p>
-      <pre><code class="language-cpp">IMPORT_SERVICE(HostService, svc_host);
+        RUNTIME_LIBRARIES "${VENDOR_RUNTIME_LIBRARY}")
 
-const char* nativeDir = svc_host-&gt;native_dir(mod_ctx);  // read-only</code></pre>
-      <p>
-        Libraries loaded explicitly by the mod remain its responsibility: stop their threads and unload them during <code>mod_shutdown</code>. Do not write into <code>native_dir</code>; use <code>data_dir</code> for persistent storage or <code>mod_dir</code> for temporary (session) storage. Native library namespaces are process-wide on some platforms, so two mods cannot safely assume that incompatible libraries with the same filename will remain isolated.
-      </p>
-    </div>
-  </body>
-</html>
+SDKs that load plugins by directory can pass them the absolute runtime path from the current HostService:
+
+IMPORT_SERVICE(HostService, svc_host);
+
+const char* nativeDir = svc_host->native_dir(mod_ctx);  // read-only
+
+Libraries loaded explicitly by the mod remain its responsibility: stop their threads and unload them during mod_shutdown. Do not write into native_dir; use data_dir for persistent storage or mod_dir for temporary (session) storage. Native library namespaces are process-wide on some platforms, so two mods cannot safely assume that incompatible libraries with the same filename will remain isolated.

@@ -2,10 +2,9 @@
 An arbitrary kit based off of "Geo's Random Bs"
 It will contain grab-baggy features that would probably be useless in normal gameplay; Debug Tools, Toys, State Editors*, etc.
 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # Dusklight Mod Template
-
-A standalone template for [Dusklight](https://github.com/TwilitRealm/dusklight) mods.
-
+A standalone template for [Dusklight](https://github.com/TwilitRealm/dusklight) mods.ㅤㅤ
 See the [Dusklight modding documentation](https://github.com/TwilitRealm/dusklight/blob/main/docs/modding.md)
 for the full mod API: services, hooking game functions, asset overlays, and more.
 

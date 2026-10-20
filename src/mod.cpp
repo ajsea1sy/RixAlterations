@@ -85,7 +85,7 @@ HookAction on_transform_lv_on_pre(ModContext*, void* args, void*, void*) {
 
 HookAction on_transform_lv_off_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
-        // Keep the forced bit; the "real" value is now off.
+        // Keep the forced bit; the real value is now off.
         g_originalLv3 = false;
         return HOOK_SKIP_ORIGINAL;
     }
@@ -108,8 +108,7 @@ void on_save_to_card_post(ModContext*, void*, void*, void*) {
     }
 }
 
-// A different save was loaded or created: the old "original" value no longer applies, so start
-// tracking again from the new data on the next frame (nothing to restore, the data was replaced).
+// A different save was loaded or created the old original value no longer applies.
 void on_save_replaced(ModContext*, uint32_t, void*) {
     g_forcing = false;
     g_savePatched = false;

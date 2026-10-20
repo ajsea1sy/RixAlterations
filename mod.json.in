@@ -1,7 +1,7 @@
 {
-  "id": "com.example.my_mod",
-  "name": "My Mod",
+  "id": "com.ajsea1sy.geotweaks",
+  "name": "Geo Tweaks",
   "version": "@PROJECT_VERSION@",
-  "author": "You",
-  "description": "An example Dusklight mod"
+  "author": "Rix (@ajsea1sy)",
+  "description": "Placeholder"
 }

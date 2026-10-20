@@ -5,7 +5,6 @@
 #include "mods/svc/save.h"
 #include "mods/svc/ui.h"
 
-// Game includes
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
@@ -18,34 +17,16 @@ IMPORT_SERVICE(ConfigService, svc_config);
 IMPORT_SERVICE(UiService, svc_ui);
 IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 
-// Hook targets (declared at global scope, like the SDK examples).
-//
-// daAlink_c::setWolfItemMatrix()
-// only wolf specific visibility gate
-// atleast i think so
+// Hook targets
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
 
-// The game itself may turn Transform Level 3 on (reaching it in the story) or off (debug menu)
-// while we are forcing; these let us follow that.
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 
-// Used to keep the forced bit out of save files.
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
-// ---------------------------------------------------------------------------------------------
-// Wolf Weapons
-//
-// Forces Wolf form to have the sword/shield on its back (like the Ordon-as-Wolf segment), and
-// forces Transform Level 3 so Midna is not riding on the back. Turning the option off puts the
-// player's transform level back to whatever it was before.
-// ---------------------------------------------------------------------------------------------
-
 namespace {
-
-// Bit index in dSv_player_status_b_c::mTransformLevelFlag. daMidna_c::checkMidnaRealBody() reads
-// this bit; with it set Midna is in her real body instead of riding on Wolf Link's back.
 constexpr int kTransformLevel = 3;
 
 constexpr const char* kWolfWeaponsDescription =
@@ -54,11 +35,11 @@ constexpr const char* kWolfWeaponsDescription =
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
 
-bool g_wolfWeapons = false;  // current option value (0 = off, 1 = on)
-bool g_forcing = false;      // we have forced Transform Level 3 on and still owe a restore
-bool g_originalLv3 = false;  // was Transform Level 3 set before we forced it?
-bool g_selfWrite = false;    // true while this mod itself is flipping the bit
-bool g_savePatched = false;  // true between the pre/post hook of a save write
+bool g_wolfWeapons = false;
+bool g_forcing = false;
+bool g_originalLv3 = false;
+bool g_selfWrite = false;
+bool g_savePatched = false;
 
 // --- Transform Level 3 ------------------------------------------------------------------------
 
@@ -72,7 +53,7 @@ void set_transform_lv3(bool on) {
     g_selfWrite = false;
 }
 
-// Brings the save's Transform Level 3 bit in line with the option. Cheap, called every frame.
+// Brings the save's Transform Level 3 bit in line with the option.
 void sync_transform_level() {
     if (g_wolfWeapons) {
         // Wait for a loaded game so the "original" value is the real save's, not title defaults.
@@ -104,7 +85,7 @@ HookAction on_transform_lv_on_pre(ModContext*, void* args, void*, void*) {
 
 HookAction on_transform_lv_off_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
-        // Keep the forced bit; just remember that the "real" value is now off.
+        // Keep the forced bit; the "real" value is now off.
         g_originalLv3 = false;
         return HOOK_SKIP_ORIGINAL;
     }
@@ -164,7 +145,7 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-// --- Config + UI ------------------------------------------------------------------------------
+// --- Config  ------------------------------------------------------------------------------
 
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
@@ -175,7 +156,6 @@ void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue*
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Wolf Weapons");
 
-    // "0" = off, "1" = on. The dropdown value is the option index.
     static const char* const kOptions[] = {"0", "1"};
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
@@ -189,16 +169,14 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
         mods::log::warn("failed to add the Wolf Weapons control");
     }
 
-    // Mod panels have no help pane, so show the description inline as well.
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
     return MOD_OK;
 }
 
-}  // namespace
+}
 
 extern "C" {
 MOD_EXPORT ModResult mod_initialize(ModError* error) {
-    // Config option: 0 = off (default), 1 = on.
     ConfigVarDesc cvarDesc = CONFIG_VAR_DESC_INIT;
     cvarDesc.name = "wolfWeapons";
     cvarDesc.type = CONFIG_VAR_INT;
@@ -208,7 +186,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register wolfWeapons option");
     }
 
-    // Values loaded from config.json at registration do not fire callbacks, so read it now.
     int64_t value = 0;
     if (svc_config->get_int(mod_ctx, g_cvarWolfWeapons, &value) == MOD_OK) {
         g_wolfWeapons = value != 0;
@@ -230,8 +207,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed shield visibility");
     }
 
-    // Transform Level bookkeeping. These only protect edge cases (story progress while forced,
-    // saving while forced), so a failure is logged instead of disabling the mod.
+    // Transform Level bookkeeping. These only protect edge cases.
     if (mods::hook::add_pre<OnTransformLV>(svc_hook, on_transform_lv_on_pre) != MOD_OK) {
         mods::log::warn("could not hook onTransformLV; story progress while forced is not tracked");
     }

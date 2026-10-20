@@ -63,6 +63,8 @@ void sync_transform_level() {
         if (!g_forcing) {
             g_originalLv3 = dComIfGs_isTransformLV(kTransformLevel) != 0;
             g_forcing = true;
+            mods::log::info("Wolf Weapons: forcing Transform Level 3 (originally {})",
+                g_originalLv3 ? "set" : "not set");
         }
         if (!dComIfGs_isTransformLV(kTransformLevel)) {
             set_transform_lv3(true);
@@ -72,6 +74,8 @@ void sync_transform_level() {
         if (!g_originalLv3 && dComIfGs_isTransformLV(kTransformLevel)) {
             set_transform_lv3(false);
         }
+        mods::log::info("Wolf Weapons: restored Transform Level 3 (originally {})",
+            g_originalLv3 ? "set" : "not set");
     }
 }
 
@@ -126,6 +130,11 @@ void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
         link->getSwordChangeWaitTimer() == 0 &&
         !link->checkNoResetFlg2(daPy_py_c::FLG2_UNK_2080000))
     {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            mods::log::info("Wolf Weapons: sword forced onto the wolf's back");
+        }
         *static_cast<bool*>(retval) = true;
     }
 }
@@ -149,6 +158,7 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
     g_wolfWeapons = value != nullptr && value->int_value != 0;
+    mods::log::info("Wolf Weapons option changed to {}", g_wolfWeapons ? 1 : 0);
     sync_transform_level();
 }
 
@@ -234,7 +244,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mod panel");
     }
 
-    mods::log::info("geotweaks initialized");
+    mods::log::info("geotweaks initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
     return MOD_OK;
 }
 

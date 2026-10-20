@@ -27,15 +27,11 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
 namespace {
-// Transform Level 3 (the 4th flag). When it is set, daMidna_c::checkMidnaRealBody() is true and
-// Midna is drawn riding on Wolf Link's back; when it is clear she stays hidden. Wolf Weapons keeps
-// it clear ("Transform Level 3": three levels done, Midna not on back) and puts the original
-// value back when the option is turned off.
 constexpr int kTransformLevel = 3;
 
 constexpr const char* kWolfWeaponsDescription =
-    "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
-    "Also forces Transform Level 3 (Midna is not on back)";
+    "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment."
+    "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable.";
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
 
@@ -57,10 +53,8 @@ void set_transform_lv3(bool on) {
     g_selfWrite = false;
 }
 
-// Brings the save's Transform Level 3 bit in line with the option.
 void sync_transform_level() {
     if (g_wolfWeapons) {
-        // Wait for a loaded game so the "original" value is the real save's, not title defaults.
         if (dComIfGp_getLinkPlayer() == nullptr) {
             return;
         }
@@ -83,11 +77,8 @@ void sync_transform_level() {
     }
 }
 
-// Follow the game's own changes to the bit so disabling the option never undoes real progress.
 HookAction on_transform_lv_on_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
-        // The game (story progress) wants the flag set: remember that as the real value, but keep
-        // it clear while the option is on.
         g_originalLv3 = true;
         return HOOK_SKIP_ORIGINAL;
     }
@@ -96,13 +87,11 @@ HookAction on_transform_lv_on_pre(ModContext*, void* args, void*, void*) {
 
 HookAction on_transform_lv_off_pre(ModContext*, void* args, void*, void*) {
     if (g_forcing && !g_selfWrite && mods::arg<int>(args, 1) == kTransformLevel) {
-        // Already clear while forcing; the real value is now off too.
         g_originalLv3 = false;
     }
     return HOOK_CONTINUE;
 }
 
-// Never write the forced value into a save file: show the original value while it is serialized.
 HookAction on_save_to_card_pre(ModContext*, void*, void*, void*) {
     if (g_forcing && g_originalLv3 && !dComIfGs_isTransformLV(kTransformLevel)) {
         set_transform_lv3(true);
@@ -118,13 +107,10 @@ void on_save_to_card_post(ModContext*, void*, void*, void*) {
     }
 }
 
-// A different save was loaded or created the old original value no longer applies.
 void on_save_replaced(ModContext*, uint32_t, void*) {
     g_forcing = false;
     g_savePatched = false;
 }
-
-// --- Weapons on the wolf's back ---------------------------------------------------------------
 
 void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
     if (!g_wolfWeapons || retval == nullptr) {
@@ -174,7 +160,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     static const char* const kOptions[] = {"0", "1"};
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
-    control.label = "Wolf Weapons";
+    control.label = "Enabled";
     control.help_rml = kWolfWeaponsDescription;
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarWolfWeapons;

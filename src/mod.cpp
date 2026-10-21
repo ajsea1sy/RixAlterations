@@ -481,7 +481,7 @@ void on_ice_leaf_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* val
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Wolf Weapons");
 
-    static const char* const kOptions[] = {"0", "1"};
+    static const char* const kOptions[] = {"False", "True"};
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Enabled";
@@ -496,7 +496,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
 
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
 
-    svc_ui->pane_add_section(mod_ctx, panel, "Ice-Leafing Mode");
+    svc_ui->pane_add_section(mod_ctx, panel, "[UNSTABLE] Ice-Leafing Mode");
 
     UiControlDesc iceControl = UI_CONTROL_DESC_INIT;
     iceControl.kind = UI_CONTROL_DROPDOWN;

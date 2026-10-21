@@ -33,9 +33,11 @@ DEFINE_HOOK(&daAlink_c::checkSnowCode, SnowCode);
 namespace {
 constexpr int kTransformLevel = 3;
 
+// --- Setting Descriptions  ------------------------------------------------------------------------------
+
 constexpr const char* kWolfWeaponsDescription =
-    "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment."
-    "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable.";
+    "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
+    "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
 
 constexpr const char* kIceLeafDescription =
     "Forces Link to go into the Ice-Leafing action. Will not work with Wolf Link.";
@@ -62,7 +64,6 @@ bool g_originalLv3 = false;
 bool g_selfWrite = false;
 bool g_savePatched = false;
 
-// --- Transform Level 3 ------------------------------------------------------------------------
 
 void set_transform_lv3(bool on) {
     g_selfWrite = true;
@@ -394,7 +395,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         mods::log::warn("could not hook checkSnowCode; the Ice Leaf ride may end off snow");
     }
 
-    // Weapons on the wolf's back.
     result = mods::hook::add_post<WolfSwordDraw>(svc_hook, keepWolfSwordVisible);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword visibility");
@@ -405,7 +405,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed shield visibility");
     }
 
-    // Transform Level bookkeeping. These only protect edge cases.
     if (mods::hook::add_pre<OnTransformLV>(svc_hook, on_transform_lv_on_pre) != MOD_OK) {
         mods::log::warn("could not hook onTransformLV; story progress while forced is not tracked");
     }
@@ -445,7 +444,6 @@ MOD_EXPORT ModResult mod_update(ModError*) {
 }
 
 MOD_EXPORT ModResult mod_shutdown(ModError*) {
-    // Give the player their original transform level back before the mod goes away.
     g_wolfWeapons = false;
     sync_transform_level();
     g_iceLeaf = false;

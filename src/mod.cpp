@@ -55,7 +55,7 @@ constexpr const char* kIceLeafDescription =
     "Forces Link to go into the Ice-Leafing action. Will not work with Wolf Link.";
 
 constexpr const char* kInvisibleDescription =
-    "Makes equipment not visible on the client, may be useful for specific player models.";
+    "Makes equipment not visible on the client, may be useful for specific player models. Casted shadows may still show the item visible.";
 
 struct InvisibleItem {
     const char* name;
@@ -79,7 +79,7 @@ enum InvisibleIndex {
 };
 
 InvisibleItem g_invisible[INVIS_COUNT] = {
-    {"invisibleSword", "Sword", "Hides the sword and its sheath.", 0, false},
+    {"invisibleSword", "Sword", "Hides the sword and its sheath. Light Sword particles still render.", 0, false},
     {"invisibleShield", "Shield", "Hides the shield.", 0, false},
     {"invisibleDominionRod", "Dominion Rod",
         "Hides the Dominion Rod (unpowered and powered) and the energy ball it throws.", 0, false},

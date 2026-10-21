@@ -1,9 +1,13 @@
 #include "mods/service.hpp"
 #include "mods/svc/config.h"
 #include "mods/svc/hook.hpp"
+#include "mods/svc/host.h"
 #include "mods/svc/log.hpp"
 #include "mods/svc/save.h"
 #include "mods/svc/ui.h"
+
+#include <cstdio>
+#include <string>
 
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_obj_iceleaf.h"
@@ -18,6 +22,7 @@ IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(ConfigService, svc_config);
 IMPORT_SERVICE(UiService, svc_ui);
+IMPORT_SERVICE(HostService, svc_host);
 IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 
 // Hook targets
@@ -47,6 +52,8 @@ constexpr int kLeafSpawnTimeout = 600;
 constexpr int kLeafCooldown = 30;
 constexpr int kLeafQuickFrames = 45;
 constexpr int kLeafMaxQuickFails = 3;
+constexpr int kLeafStableFrames = 300;
+constexpr int kGuardReleaseFrames = 60;
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarIceLeaf = 0;
@@ -59,6 +66,14 @@ int g_leafWait = 0;
 int g_leafCooldown = 0;
 int g_leafRideFrames = 0;
 int g_leafQuickFails = 0;
+
+std::string g_dataDir;
+bool g_guardArmed = false;
+int g_guardRelease = 0;
+unsigned g_frame = 0;
+bool g_linkSeen = false;
+bool g_haveStartCheck = false;
+unsigned g_lastStartBits = 0;
 
 bool g_wolfWeapons = false;
 bool g_forcing = false;
@@ -180,53 +195,159 @@ void forceSnowCode(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-bool can_start_ice_leaf(daAlink_c* link) {
-    return !link->checkWolf() && !link->checkEventRun() && !link->checkRideOn() &&
-           !link->checkBoardRestart() && link->mLinkAcch.ChkGroundHit() &&
-           dComIfGs_getLife() > 0;
+std::string trace_path() {
+    return g_dataDir.empty() ? std::string() : g_dataDir + "/iceleaf_trace.txt";
+}
+
+std::string flag_path() {
+    return g_dataDir.empty() ? std::string() : g_dataDir + "/iceleaf_attempt.flag";
+}
+
+template <typename... Args>
+void ice_trace(const char* fmt, Args... args) {
+    char text[256];
+    std::snprintf(text, sizeof(text), fmt, args...);
+    mods::log::info("Ice-Leafing trace: {}", text);
+    const std::string path = trace_path();
+    if (path.empty()) {
+        return;
+    }
+    if (FILE* f = std::fopen(path.c_str(), "a")) {
+        std::fprintf(f, "[%u] %s\n", g_frame, text);
+        std::fclose(f);
+    }
+}
+
+void guard_arm() {
+    if (g_guardArmed) {
+        return;
+    }
+    g_guardArmed = true;
+    const std::string path = flag_path();
+    if (!path.empty()) {
+        if (FILE* f = std::fopen(path.c_str(), "w")) {
+            std::fputs("attempt in progress\n", f);
+            std::fclose(f);
+        }
+    }
+}
+
+void guard_disarm() {
+    g_guardRelease = 0;
+    if (!g_guardArmed) {
+        return;
+    }
+    g_guardArmed = false;
+    const std::string path = flag_path();
+    if (!path.empty()) {
+        std::remove(path.c_str());
+    }
+}
+
+struct StartCheck {
+    bool wolf;
+    bool event;
+    bool rideOn;
+    bool restart;
+    bool ground;
+    bool alive;
+
+    bool ok() const { return !wolf && !event && !rideOn && !restart && ground && alive; }
+
+    unsigned bits() const {
+        return (wolf ? 1u : 0u) | (event ? 2u : 0u) | (rideOn ? 4u : 0u) | (restart ? 8u : 0u) |
+               (ground ? 16u : 0u) | (alive ? 32u : 0u);
+    }
+};
+
+StartCheck check_start(daAlink_c* link) {
+    StartCheck c;
+    c.wolf = link->checkWolf() != 0;
+    c.event = link->checkEventRun() != 0;
+    c.rideOn = link->checkRideOn() != 0;
+    c.restart = link->checkBoardRestart() != 0;
+    c.ground = link->mLinkAcch.ChkGroundHit() != 0;
+    c.alive = dComIfGs_getLife() > 0;
+    return c;
 }
 
 void mount_ice_leaf(daAlink_c* link, fopAc_ac_c* leaf) {
+    ice_trace("mount: setHeavyBoots");
     link->setHeavyBoots(0);
     if (link->mEquipItem != 0x103) {
+        ice_trace("mount: deleteEquipItem");
         link->deleteEquipItem(TRUE, TRUE);
     } else {
+        ice_trace("mount: offKandelaarModel");
         link->offKandelaarModel();
     }
+    ice_trace("mount: freeGrabItem");
     link->freeGrabItem();
 
+    ice_trace("mount: procBoardWaitInit");
     if (link->procBoardWaitInit(leaf)) {
+        ice_trace("mount: setMode");
         static_cast<daObjIceLeaf_c*>(leaf)->setMode(daObjIceLeaf_c::MODE_PLAYER_WAIT_e);
         g_leafForced = true;
         g_leafRideFrames = 0;
-        mods::log::info("Ice-Leafing Mode: Link is riding the Ice Leaf");
+        ice_trace("mount: done, riding");
     } else {
+        ice_trace("mount: procBoardWaitInit refused, deleting leaf");
         fopAcM_delete(leaf);
+        guard_disarm();
     }
 }
 
 void dismount_ice_leaf(daAlink_c* link) {
+    guard_arm();
+    ice_trace("dismount: setJumpMode");
     link->setJumpMode();
+    ice_trace("dismount: procBackJumpInit");
     link->procBackJumpInit(0);
 
     fopAc_ac_c* leaf = link->mRideAcKeep.getActor();
     if (leaf != nullptr && fopAcM_GetName(leaf) == fpcNm_Obj_IceLeaf_e) {
+        ice_trace("dismount: deleteActor");
         static_cast<daObjIceLeaf_c*>(leaf)->deleteActor();
     }
+    ice_trace("dismount: clearData");
     link->mRideAcKeep.clearData();
 
     g_leafForced = false;
-    mods::log::info("Ice-Leafing Mode: Link got off the Ice Leaf");
+    g_guardRelease = kGuardReleaseFrames;
+    ice_trace("dismount: done");
 }
 
 void update_ice_leaf() {
+    ++g_frame;
+
+    if (g_guardRelease > 0 && --g_guardRelease == 0) {
+        guard_disarm();
+    }
+
+    if (!g_iceLeaf && !g_leafForced && g_leafId == fpcM_ERROR_PROCESS_ID_e) {
+        if (g_guardRelease == 0) {
+            guard_disarm();
+        }
+        return;
+    }
+
     daAlink_c* link = daAlink_getAlinkActorClass();
     if (link == nullptr) {
+        if (g_linkSeen) {
+            ice_trace("Link actor is gone");
+        }
+        g_linkSeen = false;
         g_leafId = fpcM_ERROR_PROCESS_ID_e;
         g_leafWait = 0;
         g_leafAbandoned = false;
         g_leafForced = false;
+        guard_disarm();
         return;
+    }
+    if (!g_linkSeen) {
+        g_linkSeen = true;
+        ice_trace("Link actor found");
     }
 
     const bool riding = link->checkBoardRide() != 0;
@@ -234,19 +355,25 @@ void update_ice_leaf() {
     if (g_iceLeaf && riding && !g_leafForced) {
         g_leafForced = true;
         g_leafRideFrames = 0;
+        ice_trace("claimed a game-started ride");
     }
 
     if (g_leafForced) {
         if (riding) {
-            ++g_leafRideFrames;
+            if (++g_leafRideFrames == kLeafStableFrames) {
+                ice_trace("ride is stable");
+                guard_disarm();
+            }
         } else {
             g_leafForced = false;
             g_leafCooldown = kLeafCooldown;
+            ice_trace("ride ended after %d frames", g_leafRideFrames);
             if (g_leafRideFrames < kLeafQuickFrames) {
                 ++g_leafQuickFails;
             } else {
                 g_leafQuickFails = 0;
             }
+            guard_disarm();
 
             if (g_iceLeaf && g_leafQuickFails >= kLeafMaxQuickFails) {
                 g_leafQuickFails = 0;
@@ -266,10 +393,11 @@ void update_ice_leaf() {
                     g_leafWait = 0;
                     g_leafAbandoned = false;
                     g_leafCooldown = kLeafCooldown;
-                    mods::log::warn("Ice-Leafing Mode: the Ice Leaf never appeared");
+                    guard_disarm();
+                    ice_trace("the leaf never appeared");
                 } else if (!g_leafAbandoned) {
                     g_leafAbandoned = true;
-                    mods::log::warn("Ice-Leafing Mode: the Ice Leaf is taking too long to load");
+                    ice_trace("the leaf is taking too long to load");
                 }
             }
             return;
@@ -280,12 +408,15 @@ void update_ice_leaf() {
         g_leafWait = 0;
         g_leafAbandoned = false;
 
-        if (!abandoned && g_iceLeaf && can_start_ice_leaf(link)) {
-            mods::log::info("Ice-Leafing Mode: the Ice Leaf is ready, mounting");
+        const StartCheck c = check_start(link);
+        if (!abandoned && g_iceLeaf && c.ok()) {
+            ice_trace("leaf ready, mounting");
             mount_ice_leaf(link, leaf);
         } else {
-            mods::log::info("Ice-Leafing Mode: removing the unused Ice Leaf");
+            ice_trace("discarding leaf (abandoned=%d option=%d conditions=0x%x)", abandoned ? 1 : 0,
+                g_iceLeaf ? 1 : 0, c.bits());
             fopAcM_delete(leaf);
+            guard_disarm();
         }
         return;
     }
@@ -297,6 +428,7 @@ void update_ice_leaf() {
         g_leafForced = false;
         g_leafCooldown = 0;
         g_leafQuickFails = 0;
+        g_haveStartCheck = false;
         return;
     }
 
@@ -305,19 +437,29 @@ void update_ice_leaf() {
         return;
     }
 
-    if (!can_start_ice_leaf(link)) {
+    const StartCheck c = check_start(link);
+    if (!g_haveStartCheck || c.bits() != g_lastStartBits) {
+        g_haveStartCheck = true;
+        g_lastStartBits = c.bits();
+        ice_trace("start conditions changed: wolf=%d event=%d rideOn=%d restart=%d ground=%d alive=%d",
+            c.wolf, c.event, c.rideOn, c.restart, c.ground, c.alive);
+    }
+    if (!c.ok()) {
         return;
     }
 
-    mods::log::info("Ice-Leafing Mode: spawning the Ice Leaf");
+    guard_arm();
+    ice_trace("fopAcM_create");
     g_leafId = fopAcM_create(fpcNm_Obj_IceLeaf_e, 0x1FFFF, &link->current.pos,
         fopAcM_GetRoomNo(link), &link->shape_angle, nullptr, -1);
     g_leafWait = 0;
     g_leafAbandoned = false;
+    ice_trace("fopAcM_create returned id=%u", static_cast<unsigned>(g_leafId));
 
     if (g_leafId == fpcM_ERROR_PROCESS_ID_e) {
         g_leafCooldown = kLeafCooldown;
-        mods::log::warn("Ice-Leafing Mode: the game refused to create the Ice Leaf");
+        guard_disarm();
+        ice_trace("the game refused to create the leaf");
     }
 }
 
@@ -408,6 +550,27 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (svc_config->get_int(mod_ctx, g_cvarIceLeaf, &iceValue) == MOD_OK) {
         g_iceLeaf = iceValue != 0;
     }
+
+    const char* dataDir = nullptr;
+    if (svc_host->data_dir(mod_ctx, &dataDir) == MOD_OK && dataDir != nullptr) {
+        g_dataDir = dataDir;
+    } else {
+        mods::log::warn("could not get the mod data directory; Ice-Leafing traces are log-only");
+    }
+    {
+        const std::string flag = flag_path();
+        FILE* f = flag.empty() ? nullptr : std::fopen(flag.c_str(), "r");
+        if (f != nullptr) {
+            std::fclose(f);
+            std::remove(flag.c_str());
+            if (g_iceLeaf) {
+                g_iceLeaf = false;
+                svc_config->set_int(mod_ctx, g_cvarIceLeaf, 0);
+            }
+            mods::log::warn("Ice-Leafing Mode: the previous attempt did not finish cleanly, option turned off");
+            ice_trace("previous attempt did not finish cleanly, option reset to 0");
+        }
+    }
     result = svc_config->subscribe(mod_ctx, g_cvarIceLeaf, on_ice_leaf_changed, nullptr, nullptr);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed to watch iceLeafingMode option");
@@ -470,6 +633,7 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     sync_transform_level();
     g_iceLeaf = false;
     update_ice_leaf();
+    guard_disarm();
     g_forcing = false;
     g_savePatched = false;
     g_cvarWolfWeapons = 0;

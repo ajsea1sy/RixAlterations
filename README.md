@@ -1,7 +1,5 @@
 # Geo Tweaks
-An arbitrary kit based off of "Geo's Random Bs"
-It will contain grab-baggy features that would probably be useless in normal gameplay; Debug Tools, Toys, State Editors*, etc.
-
+An assorted kit based off of "Geo's Random Bs"
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # Dusklight Mod Template
 A standalone template for [Dusklight](https://github.com/TwilitRealm/dusklight) mods.ㅤㅤ

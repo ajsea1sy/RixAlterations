@@ -10,6 +10,8 @@
 #include <string>
 
 #include "d/actor/d_a_alink.h"
+#include "d/actor/d_a_crod.h"
+#include "d/actor/d_a_spinner.h"
 #include "d/actor/d_a_obj_iceleaf.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
@@ -36,6 +38,10 @@ DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
 DEFINE_HOOK(&daAlink_c::checkSnowCode, SnowCode);
 
+DEFINE_HOOK(&daAlink_c::modelDraw, LinkModelDraw);
+DEFINE_HOOK(&daCrod_c::draw, CrodDraw);
+DEFINE_HOOK(&daSpinner_c::draw, SpinnerDraw);
+
 namespace {
 constexpr int kTransformLevel = 3;
 
@@ -47,6 +53,48 @@ constexpr const char* kWolfWeaponsDescription =
 
 constexpr const char* kIceLeafDescription =
     "Forces Link to go into the Ice-Leafing action. Will not work with Wolf Link.";
+
+constexpr const char* kInvisibleDescription =
+    "Makes equipment not visible on the client, may be useful for specific player models.";
+
+struct InvisibleItem {
+    const char* name;
+    const char* label;
+    const char* help;
+    ConfigVarHandle handle;
+    bool hidden;
+};
+
+enum InvisibleIndex {
+    INVIS_SWORD,
+    INVIS_SHIELD,
+    INVIS_DOMINION,
+    INVIS_BOW,
+    INVIS_BALL_CHAIN,
+    INVIS_CLAWSHOT,
+    INVIS_HORSE_CALL,
+    INVIS_SPINNER,
+    INVIS_BOOMERANG,
+    INVIS_COUNT
+};
+
+InvisibleItem g_invisible[INVIS_COUNT] = {
+    {"invisibleSword", "Sword", "Hides the sword and its sheath.", 0, false},
+    {"invisibleShield", "Shield", "Hides the shield.", 0, false},
+    {"invisibleDominionRod", "Dominion Rod",
+        "Hides the Dominion Rod (unpowered and powered) and the energy ball it throws.", 0, false},
+    {"invisibleBow", "Hero's Bow", "Hides the Hero's Bow while it is held.", 0, false},
+    {"invisibleBallAndChain", "Ball and Chain",
+        "Hides the Ball and Chain in hand. The chain itself is still drawn.", 0, false},
+    {"invisibleClawshot", "Clawshot(s)",
+        "Hides the Clawshot and the Double Clawshots. The chain itself is still drawn.", 0, false},
+    {"invisibleHorseCall", "Horse Call", "Hides the Horse Call while it is held.", 0, false},
+    {"invisibleSpinner", "Spinner", "Hides the Spinner.", 0, false},
+    {"invisibleGaleBoomerang", "Gale Boomerang",
+        "Hides the Gale Boomerang while it is held. In flight it is still drawn.", 0, false},
+};
+
+UiWindowHandle g_invisibleWindow = 0;
 
 constexpr int kLeafSpawnTimeout = 600;
 constexpr int kLeafCooldown = 30;
@@ -463,6 +511,118 @@ void update_ice_leaf() {
     }
 }
 
+
+bool model_is_hidden(daAlink_c* link, J3DModel* model) {
+    if (model == nullptr) {
+        return false;
+    }
+    if (model == link->mSwordModel || model == link->mSheathModel) {
+        return g_invisible[INVIS_SWORD].hidden;
+    }
+    if (model == link->mShieldModel) {
+        return g_invisible[INVIS_SHIELD].hidden;
+    }
+    if (model != link->mHeldItemModel && model != link->mpHookTipModel &&
+        model != link->field_0x0710 && model != link->field_0x0714)
+    {
+        return false;
+    }
+    switch (link->mEquipItem) {
+    case dItemNo_COPY_ROD_e:
+    case dItemNo_COPY_ROD_2_e:
+        return g_invisible[INVIS_DOMINION].hidden;
+    case dItemNo_BOW_e:
+        return g_invisible[INVIS_BOW].hidden;
+    case dItemNo_IRONBALL_e:
+        return g_invisible[INVIS_BALL_CHAIN].hidden;
+    case dItemNo_HOOKSHOT_e:
+    case dItemNo_W_HOOKSHOT_e:
+        return g_invisible[INVIS_CLAWSHOT].hidden;
+    case dItemNo_HORSE_FLUTE_e:
+        return g_invisible[INVIS_HORSE_CALL].hidden;
+    case dItemNo_BOOMERANG_e:
+        return g_invisible[INVIS_BOOMERANG].hidden;
+    default:
+        return false;
+    }
+}
+
+HookAction hide_link_model(ModContext*, void* args, void*, void*) {
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link == nullptr) {
+        return HOOK_CONTINUE;
+    }
+    return model_is_hidden(link, mods::arg<J3DModel*>(args, 1)) ? HOOK_SKIP_ORIGINAL :
+                                                                  HOOK_CONTINUE;
+}
+
+HookAction hide_crod_draw(ModContext*, void*, void* retval, void*) {
+    if (!g_invisible[INVIS_DOMINION].hidden) {
+        return HOOK_CONTINUE;
+    }
+    if (retval != nullptr) {
+        *static_cast<int*>(retval) = 1;
+    }
+    return HOOK_SKIP_ORIGINAL;
+}
+
+HookAction hide_spinner_draw(ModContext*, void*, void* retval, void*) {
+    if (!g_invisible[INVIS_SPINNER].hidden) {
+        return HOOK_CONTINUE;
+    }
+    if (retval != nullptr) {
+        *static_cast<int*>(retval) = 1;
+    }
+    return HOOK_SKIP_ORIGINAL;
+}
+
+void on_invisible_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void* user) {
+    auto* item = static_cast<InvisibleItem*>(user);
+    item->hidden = value != nullptr && value->int_value != 0;
+    mods::log::info("Invisible Equipment: {} option changed to {}", item->label,
+        item->hidden ? 1 : 0);
+}
+
+ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left,
+    UiElementHandle, void*, ModError*) {
+    static const char* const kInvisibleOptions[] = {"False", "True"};
+    for (InvisibleItem& item : g_invisible) {
+        UiControlDesc control = UI_CONTROL_DESC_INIT;
+        control.kind = UI_CONTROL_DROPDOWN;
+        control.label = item.label;
+        control.help_rml = item.help;
+        control.binding = UI_BINDING_CONFIG_VAR;
+        control.config_var = item.handle;
+        control.options = kInvisibleOptions;
+        control.option_count = 2;
+        if (svc_ui->pane_add_control(mod_ctx, left, &control, nullptr) != MOD_OK) {
+            mods::log::warn("failed to add the {} control", item.label);
+        }
+    }
+    return MOD_OK;
+}
+
+void on_invisible_window_closed(ModContext*, UiWindowHandle, void*) {
+    g_invisibleWindow = 0;
+}
+
+void on_open_invisible(ModContext*, void*) {
+    if (g_invisibleWindow != 0) {
+        return;
+    }
+    UiTabDesc tabs[1] = {UI_TAB_DESC_INIT};
+    tabs[0].title = "Invisible Equipment";
+    tabs[0].build = build_invisible_tab;
+    UiWindowDesc desc = UI_WINDOW_DESC_INIT;
+    desc.tabs = tabs;
+    desc.tab_count = 1;
+    desc.on_closed = on_invisible_window_closed;
+    if (svc_ui->window_push(mod_ctx, &desc, &g_invisibleWindow) != MOD_OK) {
+        mods::log::warn("failed to open the Invisible Equipment window");
+    }
+}
+
 // --- Config  ------------------------------------------------------------------------------
 
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
@@ -511,6 +671,19 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     }
 
     svc_ui->pane_add_text(mod_ctx, panel, kIceLeafDescription, nullptr);
+
+    svc_ui->pane_add_section(mod_ctx, panel, "Invisible Equipment");
+
+    UiControlDesc openControl = UI_CONTROL_DESC_INIT;
+    openControl.kind = UI_CONTROL_BUTTON;
+    openControl.label = "Open Menu";
+    openControl.help_rml = kInvisibleDescription;
+    openControl.on_pressed = on_open_invisible;
+    if (svc_ui->pane_add_control(mod_ctx, panel, &openControl, nullptr) != MOD_OK) {
+        mods::log::warn("failed to add the Invisible Equipment button");
+    }
+
+    svc_ui->pane_add_text(mod_ctx, panel, kInvisibleDescription, nullptr);
     return MOD_OK;
 }
 
@@ -576,6 +749,35 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to watch iceLeafingMode option");
     }
 
+    for (InvisibleItem& item : g_invisible) {
+        ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT;
+        itemDesc.name = item.name;
+        itemDesc.type = CONFIG_VAR_INT;
+        itemDesc.default_int = 0;
+        result = svc_config->register_var(mod_ctx, &itemDesc, &item.handle);
+        if (result != MOD_OK) {
+            return mods::set_error(error, result, "failed to register an Invisible Equipment option");
+        }
+        int64_t itemValue = 0;
+        if (svc_config->get_int(mod_ctx, item.handle, &itemValue) == MOD_OK) {
+            item.hidden = itemValue != 0;
+        }
+        result = svc_config->subscribe(mod_ctx, item.handle, on_invisible_changed, &item, nullptr);
+        if (result != MOD_OK) {
+            return mods::set_error(error, result, "failed to watch an Invisible Equipment option");
+        }
+    }
+
+    if (mods::hook::add_pre<LinkModelDraw>(svc_hook, hide_link_model) != MOD_OK) {
+        mods::log::warn("could not hook Link's model drawing; Invisible Equipment will not work");
+    }
+    if (mods::hook::add_pre<CrodDraw>(svc_hook, hide_crod_draw) != MOD_OK) {
+        mods::log::warn("could not hook the Dominion Rod ball; it will stay visible");
+    }
+    if (mods::hook::add_pre<SpinnerDraw>(svc_hook, hide_spinner_draw) != MOD_OK) {
+        mods::log::warn("could not hook the Spinner; it will stay visible");
+    }
+
     if (mods::hook::add_post<SnowCode>(svc_hook, forceSnowCode) != MOD_OK) {
         mods::log::warn("could not hook checkSnowCode; the Ice Leaf ride may end off snow");
     }
@@ -638,6 +840,10 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_savePatched = false;
     g_cvarWolfWeapons = 0;
     g_cvarIceLeaf = 0;
+    for (InvisibleItem& item : g_invisible) {
+        item.hidden = false;
+        item.handle = 0;
+    }
     return MOD_OK;
 }
 }

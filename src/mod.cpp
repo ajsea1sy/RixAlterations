@@ -676,7 +676,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
 
     UiControlDesc openControl = UI_CONTROL_DESC_INIT;
     openControl.kind = UI_CONTROL_BUTTON;
-    openControl.label = "Open Menu";
+    openControl.label = "Configure";
     openControl.help_rml = kInvisibleDescription;
     openControl.on_pressed = on_open_invisible;
     if (svc_ui->pane_add_control(mod_ctx, panel, &openControl, nullptr) != MOD_OK) {

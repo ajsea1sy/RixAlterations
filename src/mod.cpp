@@ -6,8 +6,10 @@
 #include "mods/svc/ui.h"
 
 #include "d/actor/d_a_alink.h"
+#include "d/actor/d_a_obj_iceleaf.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
+#include "f_op/f_op_actor_mng.h"
 
 DEFINE_MOD();
 
@@ -26,6 +28,8 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
+DEFINE_HOOK(&daAlink_c::checkSnowCode, SnowCode);
+
 namespace {
 constexpr int kTransformLevel = 3;
 
@@ -33,7 +37,24 @@ constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment."
     "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable.";
 
+constexpr const char* kIceLeafDescription =
+    "Forces Link to go into the Ice-Leafing action. Will not work with Wolf Link.";
+
+constexpr int kLeafSpawnTimeout = 600;
+constexpr int kLeafCooldown = 30;
+constexpr int kLeafQuickFrames = 45;
+constexpr int kLeafMaxQuickFails = 3;
+
 ConfigVarHandle g_cvarWolfWeapons = 0;
+ConfigVarHandle g_cvarIceLeaf = 0;
+
+bool g_iceLeaf = false;
+bool g_leafForced = false;
+fpc_ProcID g_leafId = fpcM_ERROR_PROCESS_ID_e;
+int g_leafWait = 0;
+int g_leafCooldown = 0;
+int g_leafRideFrames = 0;
+int g_leafQuickFails = 0;
 
 bool g_wolfWeapons = false;
 bool g_forcing = false;
@@ -145,6 +166,138 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
+void forceSnowCode(ModContext*, void* args, void* retval, void*) {
+    if (!g_leafForced || retval == nullptr) {
+        return;
+    }
+
+    auto* link = mods::arg<const daAlink_c*>(args, 0);
+    if (link != nullptr && link->checkBoardRide()) {
+        *static_cast<bool*>(retval) = true;
+    }
+}
+
+bool can_start_ice_leaf(daAlink_c* link) {
+    return !link->checkWolf() && !link->checkEventRun() && !link->checkRideOn() &&
+           !link->checkBoardRestart() && link->mLinkAcch.ChkGroundHit() &&
+           dComIfGs_getLife() > 0;
+}
+
+void mount_ice_leaf(daAlink_c* link, fopAc_ac_c* leaf) {
+    link->setHeavyBoots(0);
+    if (link->mEquipItem != 0x103) {
+        link->deleteEquipItem(TRUE, TRUE);
+    } else {
+        link->offKandelaarModel();
+    }
+    link->freeGrabItem();
+
+    if (link->procBoardWaitInit(leaf)) {
+        static_cast<daObjIceLeaf_c*>(leaf)->setMode(daObjIceLeaf_c::MODE_PLAYER_WAIT_e);
+        g_leafForced = true;
+        g_leafRideFrames = 0;
+        mods::log::info("Ice-Leafing Mode: Link is riding the Ice Leaf");
+    } else {
+        fopAcM_delete(leaf);
+    }
+}
+
+void dismount_ice_leaf(daAlink_c* link) {
+    link->setJumpMode();
+    link->procBackJumpInit(0);
+
+    fopAc_ac_c* leaf = link->mRideAcKeep.getActor();
+    if (leaf != nullptr && fopAcM_GetName(leaf) == fpcNm_Obj_IceLeaf_e) {
+        static_cast<daObjIceLeaf_c*>(leaf)->deleteActor();
+    }
+    link->mRideAcKeep.clearData();
+
+    g_leafForced = false;
+    mods::log::info("Ice-Leafing Mode: Link got off the Ice Leaf");
+}
+
+void update_ice_leaf() {
+    daAlink_c* link = daAlink_getAlinkActorClass();
+    if (link == nullptr) {
+        g_leafId = fpcM_ERROR_PROCESS_ID_e;
+        g_leafWait = 0;
+        g_leafForced = false;
+        return;
+    }
+
+    const bool riding = link->checkBoardRide() != 0;
+
+    if (g_iceLeaf && riding && !g_leafForced) {
+        g_leafForced = true;
+        g_leafRideFrames = 0;
+    }
+
+    if (g_leafForced) {
+        if (riding) {
+            ++g_leafRideFrames;
+        } else {
+            g_leafForced = false;
+            g_leafCooldown = kLeafCooldown;
+            if (g_leafRideFrames < kLeafQuickFrames) {
+                ++g_leafQuickFails;
+            } else {
+                g_leafQuickFails = 0;
+            }
+
+            if (g_iceLeaf && g_leafQuickFails >= kLeafMaxQuickFails) {
+                g_leafQuickFails = 0;
+                mods::log::warn("Ice-Leafing Mode: the Ice Leaf ride keeps ending right away, turning the option off");
+                svc_config->set_int(mod_ctx, g_cvarIceLeaf, 0);
+            }
+        }
+    }
+
+    if (g_leafId != fpcM_ERROR_PROCESS_ID_e) {
+        if (fopAcM_IsExecuting(g_leafId)) {
+            fopAc_ac_c* leaf = fopAcM_SearchByID(g_leafId);
+            g_leafId = fpcM_ERROR_PROCESS_ID_e;
+            g_leafWait = 0;
+
+            if (leaf != nullptr) {
+                if (g_iceLeaf && can_start_ice_leaf(link)) {
+                    mount_ice_leaf(link, leaf);
+                } else {
+                    fopAcM_delete(leaf);
+                }
+            }
+        } else if (++g_leafWait > kLeafSpawnTimeout) {
+            g_leafId = fpcM_ERROR_PROCESS_ID_e;
+            g_leafWait = 0;
+            g_leafCooldown = kLeafCooldown;
+            mods::log::warn("Ice-Leafing Mode: the Ice Leaf took too long to appear");
+        }
+        return;
+    }
+
+    if (!g_iceLeaf) {
+        if (g_leafForced && riding && !link->checkWolf()) {
+            dismount_ice_leaf(link);
+        }
+        g_leafForced = false;
+        g_leafCooldown = 0;
+        g_leafQuickFails = 0;
+        return;
+    }
+
+    if (g_leafCooldown > 0) {
+        --g_leafCooldown;
+        return;
+    }
+
+    if (!can_start_ice_leaf(link)) {
+        return;
+    }
+
+    g_leafId = fopAcM_create(fpcNm_Obj_IceLeaf_e, 0x1FFFF, &link->current.pos,
+        fopAcM_GetRoomNo(link), &link->shape_angle, nullptr, -1);
+    g_leafWait = 0;
+}
+
 // --- Config  ------------------------------------------------------------------------------
 
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
@@ -152,6 +305,12 @@ void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue*
     g_wolfWeapons = value != nullptr && value->int_value != 0;
     mods::log::info("Wolf Weapons option changed to {}", g_wolfWeapons ? 1 : 0);
     sync_transform_level();
+}
+
+void on_ice_leaf_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void*) {
+    g_iceLeaf = value != nullptr && value->int_value != 0;
+    mods::log::info("Ice-Leafing Mode option changed to {}", g_iceLeaf ? 1 : 0);
 }
 
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
@@ -171,6 +330,22 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     }
 
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
+
+    svc_ui->pane_add_section(mod_ctx, panel, "Ice-Leafing Mode");
+
+    UiControlDesc iceControl = UI_CONTROL_DESC_INIT;
+    iceControl.kind = UI_CONTROL_DROPDOWN;
+    iceControl.label = "Enabled";
+    iceControl.help_rml = kIceLeafDescription;
+    iceControl.binding = UI_BINDING_CONFIG_VAR;
+    iceControl.config_var = g_cvarIceLeaf;
+    iceControl.options = kOptions;
+    iceControl.option_count = 2;
+    if (svc_ui->pane_add_control(mod_ctx, panel, &iceControl, nullptr) != MOD_OK) {
+        mods::log::warn("failed to add the Ice-Leafing Mode control");
+    }
+
+    svc_ui->pane_add_text(mod_ctx, panel, kIceLeafDescription, nullptr);
     return MOD_OK;
 }
 
@@ -195,6 +370,28 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         nullptr);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed to watch wolfWeapons option");
+    }
+
+    ConfigVarDesc iceDesc = CONFIG_VAR_DESC_INIT;
+    iceDesc.name = "iceLeafingMode";
+    iceDesc.type = CONFIG_VAR_INT;
+    iceDesc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &iceDesc, &g_cvarIceLeaf);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to register iceLeafingMode option");
+    }
+
+    int64_t iceValue = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarIceLeaf, &iceValue) == MOD_OK) {
+        g_iceLeaf = iceValue != 0;
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarIceLeaf, on_ice_leaf_changed, nullptr, nullptr);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to watch iceLeafingMode option");
+    }
+
+    if (mods::hook::add_post<SnowCode>(svc_hook, forceSnowCode) != MOD_OK) {
+        mods::log::warn("could not hook checkSnowCode; the Ice Leaf ride may end off snow");
     }
 
     // Weapons on the wolf's back.
@@ -236,12 +433,14 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mod panel");
     }
 
-    mods::log::info("geotweaks initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
+    mods::log::info("geotweaks initialized (Wolf Weapons option = {}, Ice-Leafing Mode option = {})",
+        g_wolfWeapons ? 1 : 0, g_iceLeaf ? 1 : 0);
     return MOD_OK;
 }
 
 MOD_EXPORT ModResult mod_update(ModError*) {
     sync_transform_level();
+    update_ice_leaf();
     return MOD_OK;
 }
 
@@ -249,9 +448,12 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     // Give the player their original transform level back before the mod goes away.
     g_wolfWeapons = false;
     sync_transform_level();
+    g_iceLeaf = false;
+    update_ice_leaf();
     g_forcing = false;
     g_savePatched = false;
     g_cvarWolfWeapons = 0;
+    g_cvarIceLeaf = 0;
     return MOD_OK;
 }
 }

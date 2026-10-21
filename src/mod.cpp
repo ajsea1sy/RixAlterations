@@ -79,16 +79,16 @@ enum InvisibleIndex {
 };
 
 InvisibleItem g_invisible[INVIS_COUNT] = {
-    {"invisibleSword", "Sword", "Hides the sword and its sheath. Light Sword particles still render.", 0, false},
-    {"invisibleShield", "Shield", "Hides the shield.", 0, false},
+    {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in Equpment screen. Light Sword particles still render.", 0, false},
+    {"invisibleShield", "Shield", "Hides any shield.", 0, false},
     {"invisibleDominionRod", "Dominion Rod",
         "Hides the Dominion Rod (unpowered and powered) and the energy ball it throws.", 0, false},
-    {"invisibleBow", "Hero's Bow", "Hides the Hero's Bow while it is held.", 0, false},
+    {"invisibleBow", "Hero's Bow", "Hides the Hero's Bow.", 0, false},
     {"invisibleBallAndChain", "Ball and Chain",
         "Hides the Ball and Chain in hand. The chain itself is still drawn.", 0, false},
     {"invisibleClawshot", "Clawshot(s)",
         "Hides the Clawshot and the Double Clawshots. The chain itself is still drawn.", 0, false},
-    {"invisibleHorseCall", "Horse Call", "Hides the Horse Call while it is held.", 0, false},
+    {"invisibleHorseCall", "Horse Call", "Hides the Horse Call.", 0, false},
     {"invisibleSpinner", "Spinner", "Hides the Spinner.", 0, false},
     {"invisibleGaleBoomerang", "Gale Boomerang",
         "Hides the Gale Boomerang while it is held. In flight it is still drawn.", 0, false},

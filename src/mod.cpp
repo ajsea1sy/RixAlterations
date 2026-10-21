@@ -10,6 +10,7 @@
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
 #include "f_op/f_op_actor_mng.h"
+#include "f_pc/f_pc_manager.h"
 
 DEFINE_MOD();
 
@@ -53,6 +54,7 @@ ConfigVarHandle g_cvarIceLeaf = 0;
 bool g_iceLeaf = false;
 bool g_leafForced = false;
 fpc_ProcID g_leafId = fpcM_ERROR_PROCESS_ID_e;
+bool g_leafAbandoned = false;
 int g_leafWait = 0;
 int g_leafCooldown = 0;
 int g_leafRideFrames = 0;
@@ -222,6 +224,7 @@ void update_ice_leaf() {
     if (link == nullptr) {
         g_leafId = fpcM_ERROR_PROCESS_ID_e;
         g_leafWait = 0;
+        g_leafAbandoned = false;
         g_leafForced = false;
         return;
     }
@@ -254,23 +257,35 @@ void update_ice_leaf() {
     }
 
     if (g_leafId != fpcM_ERROR_PROCESS_ID_e) {
-        if (fopAcM_IsExecuting(g_leafId)) {
-            fopAc_ac_c* leaf = fopAcM_SearchByID(g_leafId);
-            g_leafId = fpcM_ERROR_PROCESS_ID_e;
-            g_leafWait = 0;
+        fopAc_ac_c* leaf = fopAcM_SearchByID(g_leafId);
 
-            if (leaf != nullptr) {
-                if (g_iceLeaf && can_start_ice_leaf(link)) {
-                    mount_ice_leaf(link, leaf);
-                } else {
-                    fopAcM_delete(leaf);
+        if (leaf == nullptr || fpcM_IsCreating(g_leafId)) {
+            if (++g_leafWait > kLeafSpawnTimeout) {
+                if (leaf == nullptr) {
+                    g_leafId = fpcM_ERROR_PROCESS_ID_e;
+                    g_leafWait = 0;
+                    g_leafAbandoned = false;
+                    g_leafCooldown = kLeafCooldown;
+                    mods::log::warn("Ice-Leafing Mode: the Ice Leaf never appeared");
+                } else if (!g_leafAbandoned) {
+                    g_leafAbandoned = true;
+                    mods::log::warn("Ice-Leafing Mode: the Ice Leaf is taking too long to load");
                 }
             }
-        } else if (++g_leafWait > kLeafSpawnTimeout) {
-            g_leafId = fpcM_ERROR_PROCESS_ID_e;
-            g_leafWait = 0;
-            g_leafCooldown = kLeafCooldown;
-            mods::log::warn("Ice-Leafing Mode: the Ice Leaf took too long to appear");
+            return;
+        }
+
+        const bool abandoned = g_leafAbandoned;
+        g_leafId = fpcM_ERROR_PROCESS_ID_e;
+        g_leafWait = 0;
+        g_leafAbandoned = false;
+
+        if (!abandoned && g_iceLeaf && can_start_ice_leaf(link)) {
+            mods::log::info("Ice-Leafing Mode: the Ice Leaf is ready, mounting");
+            mount_ice_leaf(link, leaf);
+        } else {
+            mods::log::info("Ice-Leafing Mode: removing the unused Ice Leaf");
+            fopAcM_delete(leaf);
         }
         return;
     }
@@ -294,9 +309,16 @@ void update_ice_leaf() {
         return;
     }
 
+    mods::log::info("Ice-Leafing Mode: spawning the Ice Leaf");
     g_leafId = fopAcM_create(fpcNm_Obj_IceLeaf_e, 0x1FFFF, &link->current.pos,
         fopAcM_GetRoomNo(link), &link->shape_angle, nullptr, -1);
     g_leafWait = 0;
+    g_leafAbandoned = false;
+
+    if (g_leafId == fpcM_ERROR_PROCESS_ID_e) {
+        g_leafCooldown = kLeafCooldown;
+        mods::log::warn("Ice-Leafing Mode: the game refused to create the Ice Leaf");
+    }
 }
 
 // --- Config  ------------------------------------------------------------------------------

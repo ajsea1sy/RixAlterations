@@ -366,7 +366,7 @@ ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left,
 void on_invisible_window_closed(ModContext*, UiWindowHandle, void*) {
     g_invisibleWindow = 0;
 }
-
+// --- Config  ------------------------------------------------------------------------------
 void on_open_invisible(ModContext*, void*) {
     if (g_invisibleWindow != 0) {
         return;
@@ -382,8 +382,6 @@ void on_open_invisible(ModContext*, void*) {
         mods::log::warn("failed to open the Invisible Equipment window");
     }
 }
-
-// --- Config  ------------------------------------------------------------------------------
 
 void on_always_swim_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
@@ -415,7 +413,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
 
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
 
-    svc_ui->pane_add_section(mod_ctx, panel, "Always Swim");
+    svc_ui->pane_add_section(mod_ctx, panel, "[UNSTABLE] Always Swim");
 
     UiControlDesc swimControl = UI_CONTROL_DESC_INIT;
     swimControl.kind = UI_CONTROL_DROPDOWN;

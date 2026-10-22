@@ -29,6 +29,8 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
+DEFINE_HOOK(&daAlink_c::checkZoraWearAbility, ZoraWearAbility);
+
 DEFINE_HOOK(&daAlink_c::modelDraw, LinkModelDraw);
 DEFINE_HOOK(&daCrod_c::draw, CrodDraw);
 DEFINE_HOOK(&daSpinner_c::draw, SpinnerDraw);
@@ -42,6 +44,9 @@ constexpr int kTransformLevel = 3;
 constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
     "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
+
+constexpr const char* kAlwaysSwimDescription =
+    "Allows swimming without the Zora Tunic. Side effect: you will be able to breathe underwater.";
 
 constexpr const char* kInvisibleDescription =
     "Makes equipment not visible on the client, may be useful for specific player models. Casted shadows may still show the item visible.";
@@ -114,12 +119,14 @@ InvisibleItem g_invisible[INVIS_COUNT] = {
 UiWindowHandle g_invisibleWindow = 0;
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
+ConfigVarHandle g_cvarAlwaysSwim = 0;
 
 bool g_wolfWeapons = false;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
 bool g_savePatched = false;
+bool g_alwaysSwim = false;
 
 
 void set_transform_lv3(bool on) {
@@ -189,6 +196,17 @@ void on_save_to_card_post(ModContext*, void*, void*, void*) {
 void on_save_replaced(ModContext*, uint32_t, void*) {
     g_forcing = false;
     g_savePatched = false;
+}
+
+void force_zora_wear_ability(ModContext*, void* args, void* retval, void*) {
+    if (!g_alwaysSwim || retval == nullptr) {
+        return;
+    }
+
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link != nullptr && !link->checkWolf()) {
+        *static_cast<BOOL*>(retval) = TRUE;
+    }
 }
 
 void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
@@ -357,6 +375,12 @@ void on_open_invisible(ModContext*, void*) {
 
 // --- Config  ------------------------------------------------------------------------------
 
+void on_always_swim_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void*) {
+    g_alwaysSwim = value != nullptr && value->int_value != 0;
+    mods::log::info("Always Swim option changed to {}", g_alwaysSwim ? 1 : 0);
+}
+
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
     g_wolfWeapons = value != nullptr && value->int_value != 0;
@@ -380,6 +404,22 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     }
 
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
+
+    svc_ui->pane_add_section(mod_ctx, panel, "Always Swim");
+
+    UiControlDesc swimControl = UI_CONTROL_DESC_INIT;
+    swimControl.kind = UI_CONTROL_DROPDOWN;
+    swimControl.label = "Enabled";
+    swimControl.help_rml = kAlwaysSwimDescription;
+    swimControl.binding = UI_BINDING_CONFIG_VAR;
+    swimControl.config_var = g_cvarAlwaysSwim;
+    swimControl.options = kBasicOptions;
+    swimControl.option_count = 2;
+    if (svc_ui->pane_add_control(mod_ctx, panel, &swimControl, nullptr) != MOD_OK) {
+        mods::log::warn("failed to add the Always Swim control");
+    }
+
+    svc_ui->pane_add_text(mod_ctx, panel, kAlwaysSwimDescription, nullptr);
 
     svc_ui->pane_add_section(mod_ctx, panel, "Invisible Equipment");
 
@@ -419,6 +459,25 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to watch wolfWeapons option");
     }
 
+    ConfigVarDesc swimDesc = CONFIG_VAR_DESC_INIT;
+    swimDesc.name = "alwaysSwim";
+    swimDesc.type = CONFIG_VAR_INT;
+    swimDesc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &swimDesc, &g_cvarAlwaysSwim);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to register alwaysSwim option");
+    }
+
+    int64_t swimValue = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarAlwaysSwim, &swimValue) == MOD_OK) {
+        g_alwaysSwim = swimValue != 0;
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarAlwaysSwim, on_always_swim_changed, nullptr,
+        nullptr);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to watch alwaysSwim option");
+    }
+
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT;
         itemDesc.name = item.name;
@@ -449,6 +508,9 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     }
     if (mods::hook::add_pre<ArrowDraw>(svc_hook, hide_arrow_draw) != MOD_OK) {
         mods::log::warn("could not hook fired arrows; they will stay visible");
+    }
+    if (mods::hook::add_post<ZoraWearAbility>(svc_hook, force_zora_wear_ability) != MOD_OK) {
+        mods::log::warn("could not hook checkZoraWearAbility; Always Swim will not work");
     }
 
     result = mods::hook::add_post<WolfSwordDraw>(svc_hook, keepWolfSwordVisible);
@@ -502,7 +564,9 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     sync_transform_level();
     g_forcing = false;
     g_savePatched = false;
+    g_alwaysSwim = false;
     g_cvarWolfWeapons = 0;
+    g_cvarAlwaysSwim = 0;
     for (InvisibleItem& item : g_invisible) {
         item.mode = HIDE_OFF;
         item.handle = 0;

@@ -1,0 +1,9 @@
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+[ ] Unrestricted Actions
+  "Remove most restrictions"
+    Separate Menu - Button Prompt: "Customize"
+     Options (Togglable individually, like how Invisible Items was done) - Button style same as usual (True/False dropdown)
+      "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action."
+      "Unrestricted Items" - "Use any item, weapon, etc. in buildings."
+      "Transform/Warp Anywhere" - "Transform anywhere. Warp anytime. The game may still force 'You cannot warp now.'"
+------------------------------------------------------------------------------------------------------------------------------------------------------------------

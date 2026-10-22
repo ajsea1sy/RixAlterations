@@ -60,8 +60,8 @@ static const char* const kBowOptions[] = {
 enum HideMode {
     HIDE_OFF = 0,
     HIDE_ALL = 1,
-    HIDE_PART_A = 2, /* Dominion Rod: Rod Only.   Bow: Bow Only. */
-    HIDE_PART_B = 3, /* Dominion Rod: Ball Only.  Bow: Arrows Only. */
+    HIDE_PART_A = 2,
+    HIDE_PART_B = 3,
 };
 
 struct InvisibleItem {
@@ -98,11 +98,10 @@ InvisibleItem g_invisible[INVIS_COUNT] = {
         "True (Energy-Ball Only) hides just the energy ball it throws.",
         kDominionRodOptions, 4, 0, HIDE_OFF},
     {"invisibleBow", "Hero's Bow",
-        "Hides the Hero's Bow. True (Bow Only) hides just the bow while held, "
-        "True (Arrows Only) hides just the fired arrows.",
+        "Hides the Hero's Bow.",
         kBowOptions, 4, 0, HIDE_OFF},
     {"invisibleBallAndChain", "Ball and Chain",
-        "Hides the Ball and Chain in hand. The chain itself is still drawn.", kBasicOptions, 2, 0,
+        "Hides the Ball and Chain. The chain itself is still drawn.", kBasicOptions, 2, 0,
         HIDE_OFF},
     {"invisibleClawshot", "Clawshot(s)",
         "Hides the Clawshot and the Double Clawshots. The chain itself is still drawn.",
@@ -110,9 +109,9 @@ InvisibleItem g_invisible[INVIS_COUNT] = {
     {"invisibleHorseCall", "Horse Call", "Hides the Horse Call.", kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleSpinner", "Spinner", "Hides the Spinner.", kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleSlingshot", "Slingshot", "Hides the Slingshot.", kBasicOptions, 2, 0, HIDE_OFF},
-    {"invisibleBottles", "Bottles", "Hides any held bottle and its contents.", kBasicOptions, 2, 0,
+    {"invisibleBottles", "Bottles", "Hides bottles and its contents.", kBasicOptions, 2, 0,
         HIDE_OFF},
-    {"invisibleIronBoots", "Iron Boots", "Hides the Iron Boots while worn.", kBasicOptions, 2, 0,
+    {"invisibleIronBoots", "Iron Boots", "Hides the Iron Boots.", kBasicOptions, 2, 0,
         HIDE_OFF},
 };
 

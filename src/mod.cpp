@@ -30,6 +30,7 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
 DEFINE_HOOK(&daAlink_c::checkZoraWearAbility, ZoraWearAbility);
+DEFINE_HOOK(&daAlink_c::draw, LinkDraw);
 
 DEFINE_HOOK(&daAlink_c::modelDraw, LinkModelDraw);
 DEFINE_HOOK(&daCrod_c::draw, CrodDraw);
@@ -126,6 +127,7 @@ bool g_originalLv3 = false;
 bool g_selfWrite = false;
 bool g_savePatched = false;
 bool g_alwaysSwim = false;
+bool g_inAlinkDraw = false;
 
 
 void set_transform_lv3(bool on) {
@@ -198,7 +200,7 @@ void on_save_replaced(ModContext*, uint32_t, void*) {
 }
 
 void force_zora_wear_ability(ModContext*, void* args, void* retval, void*) {
-    if (!g_alwaysSwim || retval == nullptr) {
+    if (!g_alwaysSwim || g_inAlinkDraw || retval == nullptr) {
         return;
     }
 
@@ -206,6 +208,15 @@ void force_zora_wear_ability(ModContext*, void* args, void* retval, void*) {
     if (link != nullptr && !link->checkWolf()) {
         *static_cast<BOOL*>(retval) = TRUE;
     }
+}
+
+HookAction on_alink_draw_pre(ModContext*, void*, void*, void*) {
+    g_inAlinkDraw = true;
+    return HOOK_CONTINUE;
+}
+
+void on_alink_draw_post(ModContext*, void*, void*, void*) {
+    g_inAlinkDraw = false;
 }
 
 void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
@@ -511,6 +522,12 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (mods::hook::add_post<ZoraWearAbility>(svc_hook, force_zora_wear_ability) != MOD_OK) {
         mods::log::warn("could not hook checkZoraWearAbility; Always Swim will not work");
     }
+    if (mods::hook::add_pre<LinkDraw>(svc_hook, on_alink_draw_pre) != MOD_OK ||
+        mods::hook::add_post<LinkDraw>(svc_hook, on_alink_draw_post) != MOD_OK)
+    {
+        mods::log::warn("could not hook Link's draw; Always Swim may crash while a Zora Mask "
+                         "model would normally be drawn");
+    }
 
     result = mods::hook::add_post<WolfSwordDraw>(svc_hook, keepWolfSwordVisible);
     if (result != MOD_OK) {
@@ -564,6 +581,7 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_forcing = false;
     g_savePatched = false;
     g_alwaysSwim = false;
+    g_inAlinkDraw = false;
     g_cvarWolfWeapons = 0;
     g_cvarAlwaysSwim = 0;
     for (InvisibleItem& item : g_invisible) {

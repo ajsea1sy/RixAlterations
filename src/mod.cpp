@@ -1,22 +1,16 @@
 #include "mods/service.hpp"
 #include "mods/svc/config.h"
 #include "mods/svc/hook.hpp"
-#include "mods/svc/host.h"
 #include "mods/svc/log.hpp"
 #include "mods/svc/save.h"
 #include "mods/svc/ui.h"
 
-#include <cstdio>
-#include <string>
-
 #include "d/actor/d_a_alink.h"
+#include "d/actor/d_a_arrow.h"
 #include "d/actor/d_a_crod.h"
 #include "d/actor/d_a_spinner.h"
-#include "d/actor/d_a_obj_iceleaf.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
-#include "f_op/f_op_actor_mng.h"
-#include "f_pc/f_pc_manager.h"
 
 DEFINE_MOD();
 
@@ -24,7 +18,6 @@ IMPORT_SERVICE(LogService, svc_log);
 IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(ConfigService, svc_config);
 IMPORT_SERVICE(UiService, svc_ui);
-IMPORT_SERVICE(HostService, svc_host);
 IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 
 // Hook targets
@@ -36,11 +29,10 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
-DEFINE_HOOK(&daAlink_c::checkSnowCode, SnowCode);
-
 DEFINE_HOOK(&daAlink_c::modelDraw, LinkModelDraw);
 DEFINE_HOOK(&daCrod_c::draw, CrodDraw);
 DEFINE_HOOK(&daSpinner_c::draw, SpinnerDraw);
+DEFINE_HOOK(&daArrow_c::draw, ArrowDraw);
 
 namespace {
 constexpr int kTransformLevel = 3;
@@ -51,18 +43,30 @@ constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
     "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
 
-constexpr const char* kIceLeafDescription =
-    "Forces Link to go into the Ice-Leafing action. Will not work with Wolf Link.";
-
 constexpr const char* kInvisibleDescription =
     "Makes equipment not visible on the client, may be useful for specific player models. Casted shadows may still show the item visible.";
+
+static const char* const kBasicOptions[] = {"False", "True"};
+static const char* const kDominionRodOptions[] = {
+    "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
+static const char* const kBowOptions[] = {
+    "False", "True", "True (Bow Only)", "True (Arrows Only)"};
+
+enum HideMode {
+    HIDE_OFF = 0,
+    HIDE_ALL = 1,
+    HIDE_PART_A = 2, /* Dominion Rod: Rod Only.   Bow: Bow Only. */
+    HIDE_PART_B = 3, /* Dominion Rod: Ball Only.  Bow: Arrows Only. */
+};
 
 struct InvisibleItem {
     const char* name;
     const char* label;
     const char* help;
+    const char* const* options;
+    size_t option_count;
     ConfigVarHandle handle;
-    bool hidden;
+    int mode;
 };
 
 enum InvisibleIndex {
@@ -74,54 +78,42 @@ enum InvisibleIndex {
     INVIS_CLAWSHOT,
     INVIS_HORSE_CALL,
     INVIS_SPINNER,
-    INVIS_BOOMERANG,
+    INVIS_SLINGSHOT,
+    INVIS_BOTTLES,
+    INVIS_IRON_BOOTS,
     INVIS_COUNT
 };
 
 InvisibleItem g_invisible[INVIS_COUNT] = {
-    {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in Equpment screen. Light Sword particles still render.", 0, false},
-    {"invisibleShield", "Shield", "Hides any shield.", 0, false},
+    {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in Equpment screen. Light Sword particles still render.",
+        kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleShield", "Shield", "Hides any shield.", kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleDominionRod", "Dominion Rod",
-        "Hides the Dominion Rod (unpowered and powered) and the energy ball it throws.", 0, false},
-    {"invisibleBow", "Hero's Bow", "Hides the Hero's Bow.", 0, false},
+        "Hides the Dominion Rod (unpowered and powered). True (Rod Only) hides just the rod, "
+        "True (Energy-Ball Only) hides just the energy ball it throws.",
+        kDominionRodOptions, 4, 0, HIDE_OFF},
+    {"invisibleBow", "Hero's Bow",
+        "Hides the Hero's Bow. True (Bow Only) hides just the bow while held, "
+        "True (Arrows Only) hides just the fired arrows.",
+        kBowOptions, 4, 0, HIDE_OFF},
     {"invisibleBallAndChain", "Ball and Chain",
-        "Hides the Ball and Chain in hand. The chain itself is still drawn.", 0, false},
+        "Hides the Ball and Chain in hand. The chain itself is still drawn.", kBasicOptions, 2, 0,
+        HIDE_OFF},
     {"invisibleClawshot", "Clawshot(s)",
-        "Hides the Clawshot and the Double Clawshots. The chain itself is still drawn.", 0, false},
-    {"invisibleHorseCall", "Horse Call", "Hides the Horse Call.", 0, false},
-    {"invisibleSpinner", "Spinner", "Hides the Spinner.", 0, false},
-    {"invisibleGaleBoomerang", "Gale Boomerang",
-        "Hides the Gale Boomerang while it is held. In flight it is still drawn.", 0, false},
+        "Hides the Clawshot and the Double Clawshots. The chain itself is still drawn.",
+        kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleHorseCall", "Horse Call", "Hides the Horse Call.", kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleSpinner", "Spinner", "Hides the Spinner.", kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleSlingshot", "Slingshot", "Hides the Slingshot.", kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleBottles", "Bottles", "Hides any held bottle and its contents.", kBasicOptions, 2, 0,
+        HIDE_OFF},
+    {"invisibleIronBoots", "Iron Boots", "Hides the Iron Boots while worn.", kBasicOptions, 2, 0,
+        HIDE_OFF},
 };
 
 UiWindowHandle g_invisibleWindow = 0;
 
-constexpr int kLeafSpawnTimeout = 600;
-constexpr int kLeafCooldown = 30;
-constexpr int kLeafQuickFrames = 45;
-constexpr int kLeafMaxQuickFails = 3;
-constexpr int kLeafStableFrames = 300;
-constexpr int kGuardReleaseFrames = 60;
-
 ConfigVarHandle g_cvarWolfWeapons = 0;
-ConfigVarHandle g_cvarIceLeaf = 0;
-
-bool g_iceLeaf = false;
-bool g_leafForced = false;
-fpc_ProcID g_leafId = fpcM_ERROR_PROCESS_ID_e;
-bool g_leafAbandoned = false;
-int g_leafWait = 0;
-int g_leafCooldown = 0;
-int g_leafRideFrames = 0;
-int g_leafQuickFails = 0;
-
-std::string g_dataDir;
-bool g_guardArmed = false;
-int g_guardRelease = 0;
-unsigned g_frame = 0;
-bool g_linkSeen = false;
-bool g_haveStartCheck = false;
-unsigned g_lastStartBits = 0;
 
 bool g_wolfWeapons = false;
 bool g_forcing = false;
@@ -232,316 +224,46 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-void forceSnowCode(ModContext*, void* args, void* retval, void*) {
-    if (!g_leafForced || retval == nullptr) {
-        return;
-    }
-
-    auto* link = mods::arg<const daAlink_c*>(args, 0);
-    if (link != nullptr && link->checkBoardRide()) {
-        *static_cast<bool*>(retval) = true;
-    }
-}
-
-std::string trace_path() {
-    return g_dataDir.empty() ? std::string() : g_dataDir + "/iceleaf_trace.txt";
-}
-
-std::string flag_path() {
-    return g_dataDir.empty() ? std::string() : g_dataDir + "/iceleaf_attempt.flag";
-}
-
-template <typename... Args>
-void ice_trace(const char* fmt, Args... args) {
-    char text[256];
-    std::snprintf(text, sizeof(text), fmt, args...);
-    mods::log::info("Ice-Leafing trace: {}", text);
-    const std::string path = trace_path();
-    if (path.empty()) {
-        return;
-    }
-    if (FILE* f = std::fopen(path.c_str(), "a")) {
-        std::fprintf(f, "[%u] %s\n", g_frame, text);
-        std::fclose(f);
-    }
-}
-
-void guard_arm() {
-    if (g_guardArmed) {
-        return;
-    }
-    g_guardArmed = true;
-    const std::string path = flag_path();
-    if (!path.empty()) {
-        if (FILE* f = std::fopen(path.c_str(), "w")) {
-            std::fputs("attempt in progress\n", f);
-            std::fclose(f);
-        }
-    }
-}
-
-void guard_disarm() {
-    g_guardRelease = 0;
-    if (!g_guardArmed) {
-        return;
-    }
-    g_guardArmed = false;
-    const std::string path = flag_path();
-    if (!path.empty()) {
-        std::remove(path.c_str());
-    }
-}
-
-struct StartCheck {
-    bool wolf;
-    bool event;
-    bool rideOn;
-    bool restart;
-    bool ground;
-    bool alive;
-
-    bool ok() const { return !wolf && !event && !rideOn && !restart && ground && alive; }
-
-    unsigned bits() const {
-        return (wolf ? 1u : 0u) | (event ? 2u : 0u) | (rideOn ? 4u : 0u) | (restart ? 8u : 0u) |
-               (ground ? 16u : 0u) | (alive ? 32u : 0u);
-    }
-};
-
-StartCheck check_start(daAlink_c* link) {
-    StartCheck c;
-    c.wolf = link->checkWolf() != 0;
-    c.event = link->checkEventRun() != 0;
-    c.rideOn = link->checkRideOn() != 0;
-    c.restart = link->checkBoardRestart() != 0;
-    c.ground = link->mLinkAcch.ChkGroundHit() != 0;
-    c.alive = dComIfGs_getLife() > 0;
-    return c;
-}
-
-void mount_ice_leaf(daAlink_c* link, fopAc_ac_c* leaf) {
-    ice_trace("mount: setHeavyBoots");
-    link->setHeavyBoots(0);
-    if (link->mEquipItem != 0x103) {
-        ice_trace("mount: deleteEquipItem");
-        link->deleteEquipItem(TRUE, TRUE);
-    } else {
-        ice_trace("mount: offKandelaarModel");
-        link->offKandelaarModel();
-    }
-    ice_trace("mount: freeGrabItem");
-    link->freeGrabItem();
-
-    ice_trace("mount: procBoardWaitInit");
-    if (link->procBoardWaitInit(leaf)) {
-        ice_trace("mount: setMode");
-        static_cast<daObjIceLeaf_c*>(leaf)->setMode(daObjIceLeaf_c::MODE_PLAYER_WAIT_e);
-        g_leafForced = true;
-        g_leafRideFrames = 0;
-        ice_trace("mount: done, riding");
-    } else {
-        ice_trace("mount: procBoardWaitInit refused, deleting leaf");
-        fopAcM_delete(leaf);
-        guard_disarm();
-    }
-}
-
-void dismount_ice_leaf(daAlink_c* link) {
-    guard_arm();
-    ice_trace("dismount: setJumpMode");
-    link->setJumpMode();
-    ice_trace("dismount: procBackJumpInit");
-    link->procBackJumpInit(0);
-
-    fopAc_ac_c* leaf = link->mRideAcKeep.getActor();
-    if (leaf != nullptr && fopAcM_GetName(leaf) == fpcNm_Obj_IceLeaf_e) {
-        ice_trace("dismount: deleteActor");
-        static_cast<daObjIceLeaf_c*>(leaf)->deleteActor();
-    }
-    ice_trace("dismount: clearData");
-    link->mRideAcKeep.clearData();
-
-    g_leafForced = false;
-    g_guardRelease = kGuardReleaseFrames;
-    ice_trace("dismount: done");
-}
-
-void update_ice_leaf() {
-    ++g_frame;
-
-    if (g_guardRelease > 0 && --g_guardRelease == 0) {
-        guard_disarm();
-    }
-
-    if (!g_iceLeaf && !g_leafForced && g_leafId == fpcM_ERROR_PROCESS_ID_e) {
-        if (g_guardRelease == 0) {
-            guard_disarm();
-        }
-        return;
-    }
-
-    daAlink_c* link = daAlink_getAlinkActorClass();
-    if (link == nullptr) {
-        if (g_linkSeen) {
-            ice_trace("Link actor is gone");
-        }
-        g_linkSeen = false;
-        g_leafId = fpcM_ERROR_PROCESS_ID_e;
-        g_leafWait = 0;
-        g_leafAbandoned = false;
-        g_leafForced = false;
-        guard_disarm();
-        return;
-    }
-    if (!g_linkSeen) {
-        g_linkSeen = true;
-        ice_trace("Link actor found");
-    }
-
-    const bool riding = link->checkBoardRide() != 0;
-
-    if (g_iceLeaf && riding && !g_leafForced) {
-        g_leafForced = true;
-        g_leafRideFrames = 0;
-        ice_trace("claimed a game-started ride");
-    }
-
-    if (g_leafForced) {
-        if (riding) {
-            if (++g_leafRideFrames == kLeafStableFrames) {
-                ice_trace("ride is stable");
-                guard_disarm();
-            }
-        } else {
-            g_leafForced = false;
-            g_leafCooldown = kLeafCooldown;
-            ice_trace("ride ended after %d frames", g_leafRideFrames);
-            if (g_leafRideFrames < kLeafQuickFrames) {
-                ++g_leafQuickFails;
-            } else {
-                g_leafQuickFails = 0;
-            }
-            guard_disarm();
-
-            if (g_iceLeaf && g_leafQuickFails >= kLeafMaxQuickFails) {
-                g_leafQuickFails = 0;
-                mods::log::warn("Ice-Leafing Mode: the Ice Leaf ride keeps ending right away, turning the option off");
-                svc_config->set_int(mod_ctx, g_cvarIceLeaf, 0);
-            }
-        }
-    }
-
-    if (g_leafId != fpcM_ERROR_PROCESS_ID_e) {
-        fopAc_ac_c* leaf = fopAcM_SearchByID(g_leafId);
-
-        if (leaf == nullptr || fpcM_IsCreating(g_leafId)) {
-            if (++g_leafWait > kLeafSpawnTimeout) {
-                if (leaf == nullptr) {
-                    g_leafId = fpcM_ERROR_PROCESS_ID_e;
-                    g_leafWait = 0;
-                    g_leafAbandoned = false;
-                    g_leafCooldown = kLeafCooldown;
-                    guard_disarm();
-                    ice_trace("the leaf never appeared");
-                } else if (!g_leafAbandoned) {
-                    g_leafAbandoned = true;
-                    ice_trace("the leaf is taking too long to load");
-                }
-            }
-            return;
-        }
-
-        const bool abandoned = g_leafAbandoned;
-        g_leafId = fpcM_ERROR_PROCESS_ID_e;
-        g_leafWait = 0;
-        g_leafAbandoned = false;
-
-        const StartCheck c = check_start(link);
-        if (!abandoned && g_iceLeaf && c.ok()) {
-            ice_trace("leaf ready, mounting");
-            mount_ice_leaf(link, leaf);
-        } else {
-            ice_trace("discarding leaf (abandoned=%d option=%d conditions=0x%x)", abandoned ? 1 : 0,
-                g_iceLeaf ? 1 : 0, c.bits());
-            fopAcM_delete(leaf);
-            guard_disarm();
-        }
-        return;
-    }
-
-    if (!g_iceLeaf) {
-        if (g_leafForced && riding && !link->checkWolf()) {
-            dismount_ice_leaf(link);
-        }
-        g_leafForced = false;
-        g_leafCooldown = 0;
-        g_leafQuickFails = 0;
-        g_haveStartCheck = false;
-        return;
-    }
-
-    if (g_leafCooldown > 0) {
-        --g_leafCooldown;
-        return;
-    }
-
-    const StartCheck c = check_start(link);
-    if (!g_haveStartCheck || c.bits() != g_lastStartBits) {
-        g_haveStartCheck = true;
-        g_lastStartBits = c.bits();
-        ice_trace("start conditions changed: wolf=%d event=%d rideOn=%d restart=%d ground=%d alive=%d",
-            c.wolf, c.event, c.rideOn, c.restart, c.ground, c.alive);
-    }
-    if (!c.ok()) {
-        return;
-    }
-
-    guard_arm();
-    ice_trace("fopAcM_create");
-    g_leafId = fopAcM_create(fpcNm_Obj_IceLeaf_e, 0x1FFFF, &link->current.pos,
-        fopAcM_GetRoomNo(link), &link->shape_angle, nullptr, -1);
-    g_leafWait = 0;
-    g_leafAbandoned = false;
-    ice_trace("fopAcM_create returned id=%u", static_cast<unsigned>(g_leafId));
-
-    if (g_leafId == fpcM_ERROR_PROCESS_ID_e) {
-        g_leafCooldown = kLeafCooldown;
-        guard_disarm();
-        ice_trace("the game refused to create the leaf");
-    }
-}
-
-
 bool model_is_hidden(daAlink_c* link, J3DModel* model) {
     if (model == nullptr) {
         return false;
     }
     if (model == link->mSwordModel || model == link->mSheathModel) {
-        return g_invisible[INVIS_SWORD].hidden;
+        return g_invisible[INVIS_SWORD].mode != HIDE_OFF;
     }
     if (model == link->mShieldModel) {
-        return g_invisible[INVIS_SHIELD].hidden;
+        return g_invisible[INVIS_SHIELD].mode != HIDE_OFF;
+    }
+    if (model == link->mpLinkBootModels[0] || model == link->mpLinkBootModels[1]) {
+        return g_invisible[INVIS_IRON_BOOTS].mode != HIDE_OFF;
     }
     if (model != link->mHeldItemModel && model != link->mpHookTipModel &&
         model != link->field_0x0710 && model != link->field_0x0714)
     {
         return false;
     }
+    if (daAlink_c::checkBottleItem(link->mEquipItem)) {
+        return g_invisible[INVIS_BOTTLES].mode != HIDE_OFF;
+    }
     switch (link->mEquipItem) {
     case dItemNo_COPY_ROD_e:
-    case dItemNo_COPY_ROD_2_e:
-        return g_invisible[INVIS_DOMINION].hidden;
-    case dItemNo_BOW_e:
-        return g_invisible[INVIS_BOW].hidden;
+    case dItemNo_COPY_ROD_2_e: {
+        const int mode = g_invisible[INVIS_DOMINION].mode;
+        return mode == HIDE_ALL || mode == HIDE_PART_A;
+    }
+    case dItemNo_BOW_e: {
+        const int mode = g_invisible[INVIS_BOW].mode;
+        return mode == HIDE_ALL || mode == HIDE_PART_A;
+    }
+    case dItemNo_PACHINKO_e:
+        return g_invisible[INVIS_SLINGSHOT].mode != HIDE_OFF;
     case dItemNo_IRONBALL_e:
-        return g_invisible[INVIS_BALL_CHAIN].hidden;
+        return g_invisible[INVIS_BALL_CHAIN].mode != HIDE_OFF;
     case dItemNo_HOOKSHOT_e:
     case dItemNo_W_HOOKSHOT_e:
-        return g_invisible[INVIS_CLAWSHOT].hidden;
+        return g_invisible[INVIS_CLAWSHOT].mode != HIDE_OFF;
     case dItemNo_HORSE_FLUTE_e:
-        return g_invisible[INVIS_HORSE_CALL].hidden;
-    case dItemNo_BOOMERANG_e:
-        return g_invisible[INVIS_BOOMERANG].hidden;
+        return g_invisible[INVIS_HORSE_CALL].mode != HIDE_OFF;
     default:
         return false;
     }
@@ -557,7 +279,8 @@ HookAction hide_link_model(ModContext*, void* args, void*, void*) {
 }
 
 HookAction hide_crod_draw(ModContext*, void*, void* retval, void*) {
-    if (!g_invisible[INVIS_DOMINION].hidden) {
+    const int mode = g_invisible[INVIS_DOMINION].mode;
+    if (mode != HIDE_ALL && mode != HIDE_PART_B) {
         return HOOK_CONTINUE;
     }
     if (retval != nullptr) {
@@ -567,7 +290,18 @@ HookAction hide_crod_draw(ModContext*, void*, void* retval, void*) {
 }
 
 HookAction hide_spinner_draw(ModContext*, void*, void* retval, void*) {
-    if (!g_invisible[INVIS_SPINNER].hidden) {
+    if (g_invisible[INVIS_SPINNER].mode == HIDE_OFF) {
+        return HOOK_CONTINUE;
+    }
+    if (retval != nullptr) {
+        *static_cast<int*>(retval) = 1;
+    }
+    return HOOK_SKIP_ORIGINAL;
+}
+
+HookAction hide_arrow_draw(ModContext*, void*, void* retval, void*) {
+    const int mode = g_invisible[INVIS_BOW].mode;
+    if (mode != HIDE_ALL && mode != HIDE_PART_B) {
         return HOOK_CONTINUE;
     }
     if (retval != nullptr) {
@@ -579,14 +313,12 @@ HookAction hide_spinner_draw(ModContext*, void*, void* retval, void*) {
 void on_invisible_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void* user) {
     auto* item = static_cast<InvisibleItem*>(user);
-    item->hidden = value != nullptr && value->int_value != 0;
-    mods::log::info("Invisible Equipment: {} option changed to {}", item->label,
-        item->hidden ? 1 : 0);
+    item->mode = value != nullptr ? static_cast<int>(value->int_value) : HIDE_OFF;
+    mods::log::info("Invisible Equipment: {} option changed to {}", item->label, item->mode);
 }
 
 ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left,
     UiElementHandle, void*, ModError*) {
-    static const char* const kInvisibleOptions[] = {"False", "True"};
     for (InvisibleItem& item : g_invisible) {
         UiControlDesc control = UI_CONTROL_DESC_INIT;
         control.kind = UI_CONTROL_DROPDOWN;
@@ -594,8 +326,8 @@ ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left,
         control.help_rml = item.help;
         control.binding = UI_BINDING_CONFIG_VAR;
         control.config_var = item.handle;
-        control.options = kInvisibleOptions;
-        control.option_count = 2;
+        control.options = item.options;
+        control.option_count = item.option_count;
         if (svc_ui->pane_add_control(mod_ctx, left, &control, nullptr) != MOD_OK) {
             mods::log::warn("failed to add the {} control", item.label);
         }
@@ -632,45 +364,22 @@ void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue*
     sync_transform_level();
 }
 
-void on_ice_leaf_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
-    const ConfigVarValue*, void*) {
-    g_iceLeaf = value != nullptr && value->int_value != 0;
-    mods::log::info("Ice-Leafing Mode option changed to {}", g_iceLeaf ? 1 : 0);
-}
-
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Wolf Weapons");
 
-    static const char* const kOptions[] = {"False", "True"};
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Enabled";
     control.help_rml = kWolfWeaponsDescription;
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarWolfWeapons;
-    control.options = kOptions;
+    control.options = kBasicOptions;
     control.option_count = 2;
     if (svc_ui->pane_add_control(mod_ctx, panel, &control, nullptr) != MOD_OK) {
         mods::log::warn("failed to add the Wolf Weapons control");
     }
 
     svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
-
-    svc_ui->pane_add_section(mod_ctx, panel, "[UNSTABLE] Ice-Leafing Mode");
-
-    UiControlDesc iceControl = UI_CONTROL_DESC_INIT;
-    iceControl.kind = UI_CONTROL_DROPDOWN;
-    iceControl.label = "Enabled";
-    iceControl.help_rml = kIceLeafDescription;
-    iceControl.binding = UI_BINDING_CONFIG_VAR;
-    iceControl.config_var = g_cvarIceLeaf;
-    iceControl.options = kOptions;
-    iceControl.option_count = 2;
-    if (svc_ui->pane_add_control(mod_ctx, panel, &iceControl, nullptr) != MOD_OK) {
-        mods::log::warn("failed to add the Ice-Leafing Mode control");
-    }
-
-    svc_ui->pane_add_text(mod_ctx, panel, kIceLeafDescription, nullptr);
 
     svc_ui->pane_add_section(mod_ctx, panel, "Invisible Equipment");
 
@@ -710,45 +419,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to watch wolfWeapons option");
     }
 
-    ConfigVarDesc iceDesc = CONFIG_VAR_DESC_INIT;
-    iceDesc.name = "iceLeafingMode";
-    iceDesc.type = CONFIG_VAR_INT;
-    iceDesc.default_int = 0;
-    result = svc_config->register_var(mod_ctx, &iceDesc, &g_cvarIceLeaf);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to register iceLeafingMode option");
-    }
-
-    int64_t iceValue = 0;
-    if (svc_config->get_int(mod_ctx, g_cvarIceLeaf, &iceValue) == MOD_OK) {
-        g_iceLeaf = iceValue != 0;
-    }
-
-    const char* dataDir = nullptr;
-    if (svc_host->data_dir(mod_ctx, &dataDir) == MOD_OK && dataDir != nullptr) {
-        g_dataDir = dataDir;
-    } else {
-        mods::log::warn("could not get the mod data directory; Ice-Leafing traces are log-only");
-    }
-    {
-        const std::string flag = flag_path();
-        FILE* f = flag.empty() ? nullptr : std::fopen(flag.c_str(), "r");
-        if (f != nullptr) {
-            std::fclose(f);
-            std::remove(flag.c_str());
-            if (g_iceLeaf) {
-                g_iceLeaf = false;
-                svc_config->set_int(mod_ctx, g_cvarIceLeaf, 0);
-            }
-            mods::log::warn("Ice-Leafing Mode: the previous attempt did not finish cleanly, option turned off");
-            ice_trace("previous attempt did not finish cleanly, option reset to 0");
-        }
-    }
-    result = svc_config->subscribe(mod_ctx, g_cvarIceLeaf, on_ice_leaf_changed, nullptr, nullptr);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to watch iceLeafingMode option");
-    }
-
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT;
         itemDesc.name = item.name;
@@ -760,7 +430,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         }
         int64_t itemValue = 0;
         if (svc_config->get_int(mod_ctx, item.handle, &itemValue) == MOD_OK) {
-            item.hidden = itemValue != 0;
+            item.mode = static_cast<int>(itemValue);
         }
         result = svc_config->subscribe(mod_ctx, item.handle, on_invisible_changed, &item, nullptr);
         if (result != MOD_OK) {
@@ -777,9 +447,8 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (mods::hook::add_pre<SpinnerDraw>(svc_hook, hide_spinner_draw) != MOD_OK) {
         mods::log::warn("could not hook the Spinner; it will stay visible");
     }
-
-    if (mods::hook::add_post<SnowCode>(svc_hook, forceSnowCode) != MOD_OK) {
-        mods::log::warn("could not hook checkSnowCode; the Ice Leaf ride may end off snow");
+    if (mods::hook::add_pre<ArrowDraw>(svc_hook, hide_arrow_draw) != MOD_OK) {
+        mods::log::warn("could not hook fired arrows; they will stay visible");
     }
 
     result = mods::hook::add_post<WolfSwordDraw>(svc_hook, keepWolfSwordVisible);
@@ -819,29 +488,23 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mod panel");
     }
 
-    mods::log::info("geotweaks initialized (Wolf Weapons option = {}, Ice-Leafing Mode option = {})",
-        g_wolfWeapons ? 1 : 0, g_iceLeaf ? 1 : 0);
+    mods::log::info("geotweaks initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
     return MOD_OK;
 }
 
 MOD_EXPORT ModResult mod_update(ModError*) {
     sync_transform_level();
-    update_ice_leaf();
     return MOD_OK;
 }
 
 MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_wolfWeapons = false;
     sync_transform_level();
-    g_iceLeaf = false;
-    update_ice_leaf();
-    guard_disarm();
     g_forcing = false;
     g_savePatched = false;
     g_cvarWolfWeapons = 0;
-    g_cvarIceLeaf = 0;
     for (InvisibleItem& item : g_invisible) {
-        item.hidden = false;
+        item.mode = HIDE_OFF;
         item.handle = 0;
     }
     return MOD_OK;

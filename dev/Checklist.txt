@@ -3,7 +3,7 @@
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 [ ] Unrestricted Actions
  Title "Unrestricted Actions"
-  Description "Remove most restrictions"
+  Description "Remove most restrictions."
     Separate Menu (Like the invisible Items Customization) - Button Prompt: "Customize"
      Options (Togglable individually, like how Invisible Items was done) - Button style same as others (True/False dropdown)
       "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action."

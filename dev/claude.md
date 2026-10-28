@@ -2,6 +2,8 @@ Compact conversation and be minimal with responses to save tokens.
 
 Use helpforreference.txt for help and info, search online about dusklight or twilight princess code for help aswell
 
+Need dusklight/TP source code/file paths? Look in https://github.com/TwilitRealm/dusklight/tree/main/src
+
 For the next things to do, read dev/Checklist.txt - saves having to explain it every time.
 
 Do not run build commands, it is done automatically by a script.

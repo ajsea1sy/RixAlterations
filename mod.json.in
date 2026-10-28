@@ -1,7 +1,7 @@
 {
-  "id": "com.ajsea1sy.geotweaks",
-  "name": "Geo Tweaks",
+  "id": "com.ajsea1sy.rixalterations",
+  "name": "Rix's Alterations",
   "version": "@PROJECT_VERSION@",
   "author": "Rix (@ajsea1sy)",
-  "description": "An assorted kit based off of \"Geo's Random Bs\""
+  "description": "Another mod similar to Dawnlight and Twilit Essentials. Based off of  Geo's Hyrulean Tools and Expansion with the fact it has specific use-cases."
 }

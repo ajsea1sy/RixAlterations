@@ -1,3 +1,18 @@
+[ ] The mod's config options are all in the mod's page in the mod menu. Migrate them all to a separate menu opened by a button in place of the spot everything else used to be, (Button text contents: "Configure") "Title" of new and prexisting ones will be the page name, for options like "Invisible Items" that already Opened to a seperate menu, dont make it open to a seperate menu, just migrate the options in the seperate menus to a page in the "Configure"'s menu that opens (with the title "Invisible Items" as said before"
+
+EXAMPLE:
+Every config option already here > Remove them > Replace with a singular button with text "Configure"
+Configure button opens a seperate menu like the Invisible Items did > Includes all pages for all pre existing options with it's Title or previous title being the page's title (Like invisible items)
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+[ ] Scene Editor
+ Title "Scene"
+  Description "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed."
+   Options (Togglable individually, like how Invisible Items was done)=
+    "Weather" - "The weather for the scene."
+     Dropdown:
+      "Don't Override" (Default)
+      "Clear"
+      "Thunder"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 [ ] Remove "Always Swim" option
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -6,7 +21,7 @@
   Description "Remove most restrictions."
     Separate Menu (Like the invisible Items Customization) - Button Prompt: "Customize"
      Options (Togglable individually, like how Invisible Items was done) - Button style same as others (True/False dropdown)
-      "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action."
-      "Unrestricted Items" - "Use any item, weapon, etc. in buildings."
-      "Transform/Warp Anywhere" - "Transform anywhere. Warp anytime. The game may still force 'You cannot warp now.'"
+      "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action." (Default OFF)
+      "Unrestricted Items" - "Use any item, weapon, etc. in buildings." (Default OFF)
+      "Transform/Warp Anywhere" - "Transform anywhere. Warp anytime. The game may still force 'You cannot warp now.'" (Default OFF)
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------

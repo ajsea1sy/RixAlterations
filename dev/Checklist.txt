@@ -6,8 +6,7 @@ Unrestricted actions will be the same as the others, in page "Gameplay" with tit
 
 EXAMPLE:
 Every config option already here > Remove them > Replace with a singular button with text "Configure"
-Configure button opens a seperate menu like the Invisible Items did > Includes all pages for all pre existing options with it's Title or previous title being the page's title (Like invisible items) > Pre existing title sections will be the same section title text/font as they already were in the old config, but be the first element on the page before the config options in that page
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Configure button opens a seperate menu like the Invisible Items did > Includes all pages for all pre existing options with it's Title or previous title being the page's title (Like invisible items) > Pre existing title sections will now be the page sections for each config section
 [ ] Scene Editor
  Title "Scene"
   Description "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed."

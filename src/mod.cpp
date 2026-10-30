@@ -29,9 +29,6 @@ DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
 
 DEFINE_HOOK(&dSv_info_c::memory_to_card, SaveToCard);
 
-DEFINE_HOOK(&daAlink_c::checkZoraWearAbility, ZoraWearAbility);
-DEFINE_HOOK(&daAlink_c::draw, LinkDraw);
-
 DEFINE_HOOK(&daAlink_c::modelDraw, LinkModelDraw);
 DEFINE_HOOK(&daCrod_c::draw, CrodDraw);
 DEFINE_HOOK(&daSpinner_c::draw, SpinnerDraw);
@@ -46,13 +43,12 @@ constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
     "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
 
-constexpr const char* kAlwaysSwimDescription =
-    "Allows swimming without the Zora Tunic. Side effect: you will be able to breathe underwater.";
-
 constexpr const char* kInvisibleDescription =
     "Makes equipment not visible on the client, may be useful for specific player models. Casted shadows may still show the item visible.";
 
 static const char* const kBasicOptions[] = {"False", "True"};
+static const char* const kSwordFlourishOptions[] = {
+    "Don't Override", "Always Flourish", "Never Flourish"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -116,18 +112,17 @@ InvisibleItem g_invisible[INVIS_COUNT] = {
         HIDE_OFF},
 };
 
-UiWindowHandle g_invisibleWindow = 0;
+UiWindowHandle g_configWindow = 0;
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
-ConfigVarHandle g_cvarAlwaysSwim = 0;
+ConfigVarHandle g_cvarSwordFlourish = 0;
 
 bool g_wolfWeapons = false;
+int g_swordFlourish = 0;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
 bool g_savePatched = false;
-bool g_alwaysSwim = false;
-bool g_inAlinkDraw = false;
 
 
 void set_transform_lv3(bool on) {
@@ -199,26 +194,6 @@ void on_save_replaced(ModContext*, uint32_t, void*) {
     g_savePatched = false;
 }
 
-void force_zora_wear_ability(ModContext*, void* args, void* retval, void*) {
-    if (!g_alwaysSwim || g_inAlinkDraw || retval == nullptr) {
-        return;
-    }
-
-    auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (link != nullptr && !link->checkWolf()) {
-        *static_cast<BOOL*>(retval) = TRUE;
-    }
-}
-
-HookAction on_alink_draw_pre(ModContext*, void*, void*, void*) {
-    g_inAlinkDraw = true;
-    return HOOK_CONTINUE;
-}
-
-void on_alink_draw_post(ModContext*, void*, void*, void*) {
-    g_inAlinkDraw = false;
-}
-
 void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
     if (!g_wolfWeapons || retval == nullptr) {
         return;
@@ -250,6 +225,13 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     {
         *static_cast<bool*>(retval) = true;
     }
+}
+
+void apply_sword_flourish(ModContext*, void*, void* retval, void*) {
+    if (retval == nullptr || g_swordFlourish == 0) {
+        return;
+    }
+    *static_cast<bool*>(retval) = g_swordFlourish == 1;
 }
 
 bool model_is_hidden(daAlink_c* link, J3DModel* model) {
@@ -363,30 +345,57 @@ ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left,
     return MOD_OK;
 }
 
-void on_invisible_window_closed(ModContext*, UiWindowHandle, void*) {
-    g_invisibleWindow = 0;
+void on_config_window_closed(ModContext*, UiWindowHandle, void*) {
+    g_configWindow = 0;
 }
 // --- Config  ------------------------------------------------------------------------------
-void on_open_invisible(ModContext*, void*) {
-    if (g_invisibleWindow != 0) {
-        return;
-    }
-    UiTabDesc tabs[1] = {UI_TAB_DESC_INIT};
-    tabs[0].title = "Invisible Equipment";
-    tabs[0].build = build_invisible_tab;
-    UiWindowDesc desc = UI_WINDOW_DESC_INIT;
-    desc.tabs = tabs;
-    desc.tab_count = 1;
-    desc.on_closed = on_invisible_window_closed;
-    if (svc_ui->window_push(mod_ctx, &desc, &g_invisibleWindow) != MOD_OK) {
-        mods::log::warn("failed to open the Invisible Equipment window");
-    }
+ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+    void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, right, "Wolf Weapons");
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN;
+    control.label = "Enabled";
+    control.help_rml = kWolfWeaponsDescription;
+    control.binding = UI_BINDING_CONFIG_VAR;
+    control.config_var = g_cvarWolfWeapons;
+    control.options = kBasicOptions;
+    control.option_count = 2;
+    svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
+    svc_ui->pane_add_text(mod_ctx, right, kWolfWeaponsDescription, nullptr);
+    svc_ui->pane_add_section(mod_ctx, right, "Invisible Equipment");
+    return build_invisible_tab(mod_ctx, 0, right, 0, nullptr, nullptr);
 }
 
-void on_always_swim_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
-    const ConfigVarValue*, void*) {
-    g_alwaysSwim = value != nullptr && value->int_value != 0;
-    mods::log::info("Always Swim option changed to {}", g_alwaysSwim ? 1 : 0);
+ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+    void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, right, "Sword Flourish Behavior");
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN;
+    control.label = "Behavior";
+    control.help_rml = "Customize the behavior of sword flourishes.";
+    control.binding = UI_BINDING_CONFIG_VAR;
+    control.config_var = g_cvarSwordFlourish;
+    control.options = kSwordFlourishOptions;
+    control.option_count = 3;
+    return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
+}
+
+void on_open_config(ModContext*, void*) {
+    if (g_configWindow != 0) {
+        return;
+    }
+    UiTabDesc tabs[2] = {UI_TAB_DESC_INIT, UI_TAB_DESC_INIT};
+    tabs[0].title = "Models";
+    tabs[0].build = build_models_page;
+    tabs[1].title = "Gameplay";
+    tabs[1].build = build_gameplay_page;
+    UiWindowDesc desc = UI_WINDOW_DESC_INIT;
+    desc.tabs = tabs;
+    desc.tab_count = 2;
+    desc.on_closed = on_config_window_closed;
+    if (svc_ui->window_push(mod_ctx, &desc, &g_configWindow) != MOD_OK) {
+        mods::log::warn("failed to open the Configure window");
+    }
 }
 
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
@@ -396,51 +405,21 @@ void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue*
     sync_transform_level();
 }
 
+void on_sword_flourish_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void*) {
+    g_swordFlourish = value != nullptr ? static_cast<int>(value->int_value) : 0;
+}
+
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, panel, "Wolf Weapons");
-
-    UiControlDesc control = UI_CONTROL_DESC_INIT;
-    control.kind = UI_CONTROL_DROPDOWN;
-    control.label = "Enabled";
-    control.help_rml = kWolfWeaponsDescription;
-    control.binding = UI_BINDING_CONFIG_VAR;
-    control.config_var = g_cvarWolfWeapons;
-    control.options = kBasicOptions;
-    control.option_count = 2;
-    if (svc_ui->pane_add_control(mod_ctx, panel, &control, nullptr) != MOD_OK) {
-        mods::log::warn("failed to add the Wolf Weapons control");
-    }
-
-    svc_ui->pane_add_text(mod_ctx, panel, kWolfWeaponsDescription, nullptr);
-
-    svc_ui->pane_add_section(mod_ctx, panel, "[UNSTABLE] Always Swim");
-
-    UiControlDesc swimControl = UI_CONTROL_DESC_INIT;
-    swimControl.kind = UI_CONTROL_DROPDOWN;
-    swimControl.label = "Enabled";
-    swimControl.help_rml = kAlwaysSwimDescription;
-    swimControl.binding = UI_BINDING_CONFIG_VAR;
-    swimControl.config_var = g_cvarAlwaysSwim;
-    swimControl.options = kBasicOptions;
-    swimControl.option_count = 2;
-    if (svc_ui->pane_add_control(mod_ctx, panel, &swimControl, nullptr) != MOD_OK) {
-        mods::log::warn("failed to add the Always Swim control");
-    }
-
-    svc_ui->pane_add_text(mod_ctx, panel, kAlwaysSwimDescription, nullptr);
-
-    svc_ui->pane_add_section(mod_ctx, panel, "Invisible Equipment");
-
+    svc_ui->pane_add_section(mod_ctx, panel, "Configuration");
     UiControlDesc openControl = UI_CONTROL_DESC_INIT;
     openControl.kind = UI_CONTROL_BUTTON;
     openControl.label = "Configure";
-    openControl.help_rml = kInvisibleDescription;
-    openControl.on_pressed = on_open_invisible;
+    openControl.help_rml = "Configure Wolf Weapons and Invisible Equipment.";
+    openControl.on_pressed = on_open_config;
     if (svc_ui->pane_add_control(mod_ctx, panel, &openControl, nullptr) != MOD_OK) {
-        mods::log::warn("failed to add the Invisible Equipment button");
+        mods::log::warn("failed to add the Configure button");
     }
-
-    svc_ui->pane_add_text(mod_ctx, panel, kInvisibleDescription, nullptr);
     return MOD_OK;
 }
 
@@ -467,23 +446,22 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to watch wolfWeapons option");
     }
 
-    ConfigVarDesc swimDesc = CONFIG_VAR_DESC_INIT;
-    swimDesc.name = "alwaysSwim";
-    swimDesc.type = CONFIG_VAR_INT;
-    swimDesc.default_int = 0;
-    result = svc_config->register_var(mod_ctx, &swimDesc, &g_cvarAlwaysSwim);
+    ConfigVarDesc flourishDesc = CONFIG_VAR_DESC_INIT;
+    flourishDesc.name = "swordFlourishBehavior";
+    flourishDesc.type = CONFIG_VAR_INT;
+    flourishDesc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &flourishDesc, &g_cvarSwordFlourish);
     if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to register alwaysSwim option");
+        return mods::set_error(error, result, "failed to register swordFlourishBehavior option");
     }
-
-    int64_t swimValue = 0;
-    if (svc_config->get_int(mod_ctx, g_cvarAlwaysSwim, &swimValue) == MOD_OK) {
-        g_alwaysSwim = swimValue != 0;
+    int64_t flourishValue = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarSwordFlourish, &flourishValue) == MOD_OK) {
+        g_swordFlourish = static_cast<int>(flourishValue);
     }
-    result = svc_config->subscribe(mod_ctx, g_cvarAlwaysSwim, on_always_swim_changed, nullptr,
-        nullptr);
+    result = svc_config->subscribe(mod_ctx, g_cvarSwordFlourish, on_sword_flourish_changed,
+        nullptr, nullptr);
     if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to watch alwaysSwim option");
+        return mods::set_error(error, result, "failed to watch swordFlourishBehavior option");
     }
 
     for (InvisibleItem& item : g_invisible) {
@@ -517,19 +495,13 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (mods::hook::add_pre<ArrowDraw>(svc_hook, hide_arrow_draw) != MOD_OK) {
         mods::log::warn("could not hook fired arrows; they will stay visible");
     }
-    if (mods::hook::add_post<ZoraWearAbility>(svc_hook, force_zora_wear_ability) != MOD_OK) {
-        mods::log::warn("could not hook checkZoraWearAbility; Always Swim will not work");
-    }
-    if (mods::hook::add_pre<LinkDraw>(svc_hook, on_alink_draw_pre) != MOD_OK ||
-        mods::hook::add_post<LinkDraw>(svc_hook, on_alink_draw_post) != MOD_OK)
-    {
-        mods::log::warn("could not hook Link's draw; Always Swim may crash while a Zora Mask "
-                         "model would normally be drawn");
-    }
-
     result = mods::hook::add_post<WolfSwordDraw>(svc_hook, keepWolfSwordVisible);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword visibility");
+    }
+    result = mods::hook::add_post<WolfSwordDraw>(svc_hook, apply_sword_flourish);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed sword flourish behavior");
     }
 
     result = mods::hook::add_post<WolfShieldDraw>(svc_hook, keepWolfShieldVisible);
@@ -578,10 +550,9 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     sync_transform_level();
     g_forcing = false;
     g_savePatched = false;
-    g_alwaysSwim = false;
-    g_inAlinkDraw = false;
     g_cvarWolfWeapons = 0;
-    g_cvarAlwaysSwim = 0;
+    g_cvarSwordFlourish = 0;
+    g_swordFlourish = 0;
     for (InvisibleItem& item : g_invisible) {
         item.mode = HIDE_OFF;
         item.handle = 0;

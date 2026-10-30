@@ -1,30 +1,37 @@
 [ ] The mod's config options are all in the mod's page in the mod menu. Migrate them all to a separate menu opened by a button in place of the spot everything else used to be, (Button text contents: "Configure") "Title" of new and prexisting ones will be the page name, for options like "Invisible Items" that already Opened to a seperate menu, dont make it open to a seperate menu, just migrate the options in the seperate menus to a page in the "Configure"'s menu that opens (with the title "Invisible Items" as said before"
-Pages:
-Wolf Weapons and Invisible Items will be on the same page: "Models" with subtext like the sections titles in the old config were (Wolf Weapons > the preexisting config option under it > Invisible Items > preexisting config options  (Invisible items configs will all be on the page but under the Wolf Weapons config options)
-Scene Editor will be in the "Scene" page with section title in that page "Scene" then the config options.
-Unrestricted actions will be the same as the others, in page "Gameplay" with title section "Unrestricted Actions" then config options under it.
+Wolf Weapons and Invisible Items will be on the same page: "Models"
 
 EXAMPLE:
 Every config option already here > Remove them > Replace with a singular button with text "Configure"
-Configure button opens a seperate menu like the Invisible Items did > Includes all pages for all pre existing options with it's Title or previous title being the page's title (Like invisible items) > Pre existing title sections will now be the page sections for each config section
+Configure button opens a seperate menu like the Invisible Items did > Includes all pages for all pre existing options > Pre existing title sections (Which arent categorized under "Gameplay", "Scene", etc.) will now be the page sections for each config section, seperated by the title of the config option
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+[ ] Sword Flourish Behavior
+Category "Gameplay"
+ Title "Sword Flourish Behavior"
+   Options
+    "Behavior" - "Customize the behavior"
+     "Don't Override" (Default)
+     "Always Flourish"
+     "Never Flourish"
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
 [ ] Scene Editor
- Title "Scene"
-  Description "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed."
-   Options (Togglable individually, like how Invisible Items was done)=
-    "Weather" - "The weather for the scene."
+Category "Scene"
+ Title "Scene Editor"
+   Options
+    "Weather" - "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed."
      Dropdown:
-      "Don't Override" (Default)
+      "Don't Override" (Default) [Will let the game's weather system carry on with no changes]
       "Clear"
       "Thunder"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 [ ] Remove "Always Swim" option
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 [ ] Unrestricted Actions
+Category "Gameplay"
  Title "Unrestricted Actions"
-  Description "Remove most restrictions."
-    Separate Menu (Like the invisible Items Customization) - Button Prompt: "Customize"
-     Options (Togglable individually, like how Invisible Items was done) - Button style same as others (True/False dropdown)
-      "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action." (Default OFF)
-      "Unrestricted Items" - "Use any item, weapon, etc. in buildings." (Default OFF)
-      "Transform/Warp Anywhere" - "Transform anywhere. Warp anytime. The game may still force 'You cannot warp now.'" (Default OFF)
+  Separate Menu (Like the invisible Items Customization) - Button Prompt: "Customize"
+   Options (Togglable individually, like how Invisible Items was done) - Button style same as others (True/False dropdown)
+    "Unrestricted Movement" - "Move normally in buildings, allow rolling, and step-up action." (Default False)
+     "Unrestricted Items" - "Use any item, weapon, etc. in buildings." (Default False)
+      "Transform/Warp Anywhere" - "Transform anywhere. Warp anytime. The game may still force 'You cannot warp now.'" (Default False)
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------

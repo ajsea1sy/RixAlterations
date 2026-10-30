@@ -10,6 +10,7 @@
 #include "d/actor/d_a_crod.h"
 #include "d/actor/d_a_spinner.h"
 #include "d/d_com_inf_game.h"
+#include "d/d_kankyo.h"
 #include "d/d_save.h"
 
 DEFINE_MOD();
@@ -49,6 +50,7 @@ constexpr const char* kInvisibleDescription =
 static const char* const kBasicOptions[] = {"False", "True"};
 static const char* const kSwordFlourishOptions[] = {
     "Don't Override", "Always Flourish", "Never Flourish"};
+static const char* const kWeatherOptions[] = {"Don't Override", "Clear", "Thunder"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -89,7 +91,7 @@ enum InvisibleIndex {
 InvisibleItem g_invisible[INVIS_COUNT] = {
     {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in Equpment screen. Light Sword particles still render.",
         kBasicOptions, 2, 0, HIDE_OFF},
-    {"invisibleShield", "Shield", "Hides any shield.", kBasicOptions, 2, 0, HIDE_OFF},
+    {"invisibleShield", "Shield", "Hides any shield. But not in the Equipment screen.", kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleDominionRod", "Dominion Rod",
         "Hides the Dominion Rod (unpowered and powered). True (Rod Only) hides just the rod, "
         "True (Energy-Ball Only) hides just the energy ball it throws.",
@@ -116,9 +118,11 @@ UiWindowHandle g_configWindow = 0;
 
 ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarSwordFlourish = 0;
+ConfigVarHandle g_cvarWeather = 0;
 
 bool g_wolfWeapons = false;
 int g_swordFlourish = 0;
+int g_weather = 0;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
@@ -380,18 +384,34 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiEl
     return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
 }
 
+ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+    void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, right, "Scene Editor");
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN;
+    control.label = "Weather";
+    control.help_rml = "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed.";
+    control.binding = UI_BINDING_CONFIG_VAR;
+    control.config_var = g_cvarWeather;
+    control.options = kWeatherOptions;
+    control.option_count = 3;
+    return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
+}
+
 void on_open_config(ModContext*, void*) {
     if (g_configWindow != 0) {
         return;
     }
-    UiTabDesc tabs[2] = {UI_TAB_DESC_INIT, UI_TAB_DESC_INIT};
+    UiTabDesc tabs[3] = {UI_TAB_DESC_INIT, UI_TAB_DESC_INIT, UI_TAB_DESC_INIT};
     tabs[0].title = "Models";
     tabs[0].build = build_models_page;
     tabs[1].title = "Gameplay";
     tabs[1].build = build_gameplay_page;
+    tabs[2].title = "Scene";
+    tabs[2].build = build_scene_page;
     UiWindowDesc desc = UI_WINDOW_DESC_INIT;
     desc.tabs = tabs;
-    desc.tab_count = 2;
+    desc.tab_count = 3;
     desc.on_closed = on_config_window_closed;
     if (svc_ui->window_push(mod_ctx, &desc, &g_configWindow) != MOD_OK) {
         mods::log::warn("failed to open the Configure window");
@@ -408,6 +428,11 @@ void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue*
 void on_sword_flourish_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
     g_swordFlourish = value != nullptr ? static_cast<int>(value->int_value) : 0;
+}
+
+void on_weather_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void*) {
+    g_weather = value != nullptr ? static_cast<int>(value->int_value) : 0;
 }
 
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
@@ -462,6 +487,23 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         nullptr, nullptr);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed to watch swordFlourishBehavior option");
+    }
+
+    ConfigVarDesc weatherDesc = CONFIG_VAR_DESC_INIT;
+    weatherDesc.name = "weather";
+    weatherDesc.type = CONFIG_VAR_INT;
+    weatherDesc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &weatherDesc, &g_cvarWeather);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to register weather option");
+    }
+    int64_t weatherValue = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarWeather, &weatherValue) == MOD_OK) {
+        g_weather = static_cast<int>(weatherValue);
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarWeather, on_weather_changed, nullptr, nullptr);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to watch weather option");
     }
 
     for (InvisibleItem& item : g_invisible) {
@@ -542,6 +584,13 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
 
 MOD_EXPORT ModResult mod_update(ModError*) {
     sync_transform_level();
+    if (g_weather == 1) {
+        dKyw_rain_set(0);
+        dKy_getEnvlight()->mThunderEff.mMode = 0;
+    } else if (g_weather == 2) {
+        dKyw_rain_set(250);
+        dKy_getEnvlight()->mThunderEff.mMode = 1;
+    }
     return MOD_OK;
 }
 
@@ -552,7 +601,9 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_savePatched = false;
     g_cvarWolfWeapons = 0;
     g_cvarSwordFlourish = 0;
+    g_cvarWeather = 0;
     g_swordFlourish = 0;
+    g_weather = 0;
     for (InvisibleItem& item : g_invisible) {
         item.mode = HIDE_OFF;
         item.handle = 0;

@@ -1,4 +1,5 @@
 Dusklight Mod Template
+Need dusklight/TP source code/file paths? Look in https://github.com/TwilitRealm/dusklight/tree/main/src
 
 A standalone template for Dusklight mods.ㅤㅤ See the Dusklight modding documentation for the full mod API: services, hooking game functions, asset overlays, and more.
 Quick start

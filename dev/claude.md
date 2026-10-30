@@ -1,4 +1,4 @@
-Compact conversation and be minimal with responses to save tokens.
+Super short and simple english. Compact conversation and be minimal with responses to save tokens.
 
 Use helpforreference.txt for help and info, search online about dusklight or twilight princess code for help aswell
 

@@ -25,6 +25,7 @@ IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::execute", int(daAlink_c*), AlinkExecute);
+DEFINE_HOOK_SYMBOL("daAlink_c::swordUnequip", void(daAlink_c*), SwordUnequip);
 
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
@@ -52,7 +53,9 @@ static const char* const kBasicOptions[] = {"False", "True"};
 static const char* const kSwordFlourishOptions[] = {
     "Don't Override", "Always Flourish", "Never Flourish"};
 static const char* const kWeatherOptions[] = {
-    "Don't Override", "Clear", "Rain", "Thunderstorm", "Cloudy"};
+    "Don't Override", "Clear", "Rain", "Thunderstorm"};
+static const char* const kCloudOptions[] = {
+    "Don't Override (Normal Clouds)", "Disable Clouds Entirely", "Cloudy"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -91,12 +94,11 @@ enum InvisibleIndex {
 };
 
 InvisibleItem g_invisible[INVIS_COUNT] = {
-    {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in Equpment screen. Light Sword particles still render.",
+    {"invisibleSword", "Sword", "Hides any sword and its sheath. But not in the Equipment screen. Light Sword particles still render.",
         kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleShield", "Shield", "Hides any shield. But not in the Equipment screen.", kBasicOptions, 2, 0, HIDE_OFF},
     {"invisibleDominionRod", "Dominion Rod",
-        "Hides the Dominion Rod (unpowered and powered). True (Rod Only) hides just the rod, "
-        "True (Energy-Ball Only) hides just the energy ball it throws.",
+        "Hides the Dominion Rod (unpowered and powered). True (Rod Only) hides just the rod, True (Energy-Ball Only) hides just the energy ball it throws.",
         kDominionRodOptions, 4, 0, HIDE_OFF},
     {"invisibleBow", "Hero's Bow",
         "Hides the Hero's Bow.",
@@ -121,10 +123,12 @@ UiWindowHandle g_configWindow = 0;
 ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarSwordFlourish = 0;
 ConfigVarHandle g_cvarWeather = 0;
+ConfigVarHandle g_cvarClouds = 0;
 
 bool g_wolfWeapons = false;
 int g_swordFlourish = 0;
 int g_weather = 0;
+int g_clouds = 0;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
@@ -245,9 +249,15 @@ void apply_sword_flourish(ModContext*, void* args, void*, void*) {
 
     if (g_swordFlourish == 2) {
         link->mSwordFlourishTimer = 0;
-    } else if (g_swordFlourish == 1 && (link->mEndResetFlg0 & 0x1000000) != 0 &&
-               link->mEquipItem == 0x103)
-    {
+    }
+}
+
+void force_sword_flourish_on_sheath(ModContext*, void* args, void*, void*) {
+    if (g_swordFlourish != 1) {
+        return;
+    }
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link != nullptr && link->mEquipItem == 0x103) {
         link->mSwordFlourishTimer = 30;
     }
 }
@@ -403,12 +413,25 @@ ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle left, Ui
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Weather";
-    control.help_rml = "Tweak the scene. Persists between loading zones and restarts. Never ends unless changed.";
+    control.help_rml = "Tweak the weather. Persists between loading zones and restarts. Never ends unless changed. (!WARNING! : Rain/Thunder can still occur indoors, frequently crashing the game.)";
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarWeather;
     control.options = kWeatherOptions;
-    control.option_count = 5;
-    return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    control.option_count = 4;
+    ModResult result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) {
+        return result;
+    }
+
+    UiControlDesc clouds = UI_CONTROL_DESC_INIT;
+    clouds.kind = UI_CONTROL_DROPDOWN;
+    clouds.label = "Clouds";
+    clouds.help_rml = "Customize the sky clouds independently of the weather setting.";
+    clouds.binding = UI_BINDING_CONFIG_VAR;
+    clouds.config_var = g_cvarClouds;
+    clouds.options = kCloudOptions;
+    clouds.option_count = 3;
+    return svc_ui->pane_add_control(mod_ctx, left, &clouds, nullptr);
 }
 
 void on_open_config(ModContext*, void*) {
@@ -448,12 +471,17 @@ void on_weather_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* valu
     g_weather = value != nullptr ? static_cast<int>(value->int_value) : 0;
 }
 
+void on_clouds_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
+    const ConfigVarValue*, void*) {
+    g_clouds = value != nullptr ? static_cast<int>(value->int_value) : 0;
+}
+
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, panel, "Configuration");
+    svc_ui->pane_add_section(mod_ctx, panel, "Mod Configurations");
     UiControlDesc openControl = UI_CONTROL_DESC_INIT;
     openControl.kind = UI_CONTROL_BUTTON;
-    openControl.label = "Configure";
-    openControl.help_rml = "Configure Wolf Weapons and Invisible Equipment.";
+    openControl.label = "Configure...";
+    openControl.help_rml = "No Description, shouldnt be visible anyway.";
     openControl.on_pressed = on_open_config;
     if (svc_ui->pane_add_control(mod_ctx, panel, &openControl, nullptr) != MOD_OK) {
         mods::log::warn("failed to add the Configure button");
@@ -519,6 +547,23 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to watch weather option");
     }
 
+    ConfigVarDesc cloudsDesc = CONFIG_VAR_DESC_INIT;
+    cloudsDesc.name = "clouds";
+    cloudsDesc.type = CONFIG_VAR_INT;
+    cloudsDesc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &cloudsDesc, &g_cvarClouds);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to register clouds option");
+    }
+    int64_t cloudsValue = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarClouds, &cloudsValue) == MOD_OK) {
+        g_clouds = static_cast<int>(cloudsValue);
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarClouds, on_clouds_changed, nullptr, nullptr);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed to watch clouds option");
+    }
+
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT;
         itemDesc.name = item.name;
@@ -563,6 +608,10 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword flourish behavior");
     }
+    result = mods::hook::add_post<SwordUnequip>(svc_hook, force_sword_flourish_on_sheath);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed sword flourish on sheath");
+    }
 
     if (mods::hook::add_pre<OnTransformLV>(svc_hook, on_transform_lv_on_pre) != MOD_OK) {
         mods::log::warn("could not hook onTransformLV; story progress while forced is not tracked");
@@ -606,9 +655,10 @@ MOD_EXPORT ModResult mod_update(ModError*) {
     } else if (g_weather == 3) {
         dKyw_rain_set(250);
         dKy_getEnvlight()->mThunderEff.mMode = 1;
-    } else if (g_weather == 4) {
-        dKyw_rain_set(0);
-        dKy_getEnvlight()->mThunderEff.mMode = 0;
+    }
+    if (g_clouds == 1) {
+        dKy_getEnvlight()->mMoyaCount = 0;
+    } else if (g_clouds == 2) {
         dKy_getEnvlight()->mMoyaMode = 7;
         dKy_getEnvlight()->mMoyaCount = 49;
     }
@@ -623,8 +673,10 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarWolfWeapons = 0;
     g_cvarSwordFlourish = 0;
     g_cvarWeather = 0;
+    g_cvarClouds = 0;
     g_swordFlourish = 0;
     g_weather = 0;
+    g_clouds = 0;
     for (InvisibleItem& item : g_invisible) {
         item.mode = HIDE_OFF;
         item.handle = 0;

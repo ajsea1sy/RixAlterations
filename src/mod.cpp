@@ -54,8 +54,6 @@ static const char* const kSwordFlourishOptions[] = {
     "Don't Override", "Always Flourish", "Never Flourish"};
 static const char* const kWeatherOptions[] = {
     "Don't Override", "Clear", "Rain", "Thunderstorm"};
-static const char* const kCloudOptions[] = {
-    "Don't Override (Normal Clouds)", "Disable Clouds Entirely", "Cloudy"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -123,12 +121,10 @@ UiWindowHandle g_configWindow = 0;
 ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarSwordFlourish = 0;
 ConfigVarHandle g_cvarWeather = 0;
-ConfigVarHandle g_cvarClouds = 0;
 
 bool g_wolfWeapons = false;
 int g_swordFlourish = 0;
 int g_weather = 0;
-int g_clouds = 0;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
@@ -258,7 +254,7 @@ void force_sword_flourish_on_sheath(ModContext*, void* args, void*, void*) {
     }
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link != nullptr && link->mEquipItem == 0x103) {
-        link->mSwordFlourishTimer = 30;
+        link->mEndResetFlg0 |= 0x1000000;
     }
 }
 
@@ -423,15 +419,7 @@ ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle left, Ui
         return result;
     }
 
-    UiControlDesc clouds = UI_CONTROL_DESC_INIT;
-    clouds.kind = UI_CONTROL_DROPDOWN;
-    clouds.label = "Clouds";
-    clouds.help_rml = "Customize the sky clouds independently of the weather setting.";
-    clouds.binding = UI_BINDING_CONFIG_VAR;
-    clouds.config_var = g_cvarClouds;
-    clouds.options = kCloudOptions;
-    clouds.option_count = 3;
-    return svc_ui->pane_add_control(mod_ctx, left, &clouds, nullptr);
+    return MOD_OK;
 }
 
 void on_open_config(ModContext*, void*) {
@@ -469,11 +457,6 @@ void on_sword_flourish_changed(ModContext*, ConfigVarHandle, const ConfigVarValu
 void on_weather_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
     const ConfigVarValue*, void*) {
     g_weather = value != nullptr ? static_cast<int>(value->int_value) : 0;
-}
-
-void on_clouds_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value,
-    const ConfigVarValue*, void*) {
-    g_clouds = value != nullptr ? static_cast<int>(value->int_value) : 0;
 }
 
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
@@ -545,23 +528,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarWeather, on_weather_changed, nullptr, nullptr);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed to watch weather option");
-    }
-
-    ConfigVarDesc cloudsDesc = CONFIG_VAR_DESC_INIT;
-    cloudsDesc.name = "clouds";
-    cloudsDesc.type = CONFIG_VAR_INT;
-    cloudsDesc.default_int = 0;
-    result = svc_config->register_var(mod_ctx, &cloudsDesc, &g_cvarClouds);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to register clouds option");
-    }
-    int64_t cloudsValue = 0;
-    if (svc_config->get_int(mod_ctx, g_cvarClouds, &cloudsValue) == MOD_OK) {
-        g_clouds = static_cast<int>(cloudsValue);
-    }
-    result = svc_config->subscribe(mod_ctx, g_cvarClouds, on_clouds_changed, nullptr, nullptr);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed to watch clouds option");
     }
 
     for (InvisibleItem& item : g_invisible) {
@@ -646,21 +612,24 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
 
 MOD_EXPORT ModResult mod_update(ModError*) {
     sync_transform_level();
+    auto* env = dKy_getEnvlight();
+    if (env == nullptr || dComIfGp_getStage() == nullptr || g_weather == 0) {
+        return MOD_OK;
+    }
+    if (dKy_Indoor_check() != 0) {
+        dKyw_rain_set(0);
+        env->mThunderEff.mMode = 0;
+        return MOD_OK;
+    }
     if (g_weather == 1) {
         dKyw_rain_set(0);
-        dKy_getEnvlight()->mThunderEff.mMode = 0;
+        env->mThunderEff.mMode = 0;
     } else if (g_weather == 2) {
         dKyw_rain_set(125);
-        dKy_getEnvlight()->mThunderEff.mMode = 0;
+        env->mThunderEff.mMode = 0;
     } else if (g_weather == 3) {
         dKyw_rain_set(250);
-        dKy_getEnvlight()->mThunderEff.mMode = 1;
-    }
-    if (g_clouds == 1) {
-        dKy_getEnvlight()->mMoyaCount = 0;
-    } else if (g_clouds == 2) {
-        dKy_getEnvlight()->mMoyaMode = 7;
-        dKy_getEnvlight()->mMoyaCount = 49;
+        env->mThunderEff.mMode = 1;
     }
     return MOD_OK;
 }
@@ -673,10 +642,8 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarWolfWeapons = 0;
     g_cvarSwordFlourish = 0;
     g_cvarWeather = 0;
-    g_cvarClouds = 0;
     g_swordFlourish = 0;
     g_weather = 0;
-    g_clouds = 0;
     for (InvisibleItem& item : g_invisible) {
         item.mode = HIDE_OFF;
         item.handle = 0;

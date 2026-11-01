@@ -578,7 +578,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mod panel");
     }
 
-    mods::log::info("geotweaks initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
+    mods::log::info("RixsAlterations initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
     return MOD_OK;
 }
 

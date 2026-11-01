@@ -24,7 +24,6 @@ IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::execute", int(daAlink_c*), AlinkExecute);
-DEFINE_HOOK_SYMBOL("daAlink_c::swordUnequip", void(daAlink_c*), SwordUnequip);
 
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
@@ -240,16 +239,8 @@ void apply_sword_flourish(ModContext*, void* args, void*, void*) {
 
     if (g_swordFlourish == 2) {
         link->mSwordFlourishTimer = 0;
-    }
-}
-
-void force_sword_flourish_on_sheath(ModContext*, void* args, void*, void*) {
-    if (g_swordFlourish != 1) {
-        return;
-    }
-    auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (link != nullptr && link->mEquipItem == 0x103) {
-        link->mEndResetFlg0 |= 0x1000000;
+    } else if (g_swordFlourish == 1 && link->mEquipItem == 0x103) {
+        link->mSwordFlourishTimer = 30;
     }
 }
 
@@ -525,10 +516,6 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = mods::hook::add_post<AlinkExecute>(svc_hook, apply_sword_flourish);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword flourish behavior");
-    }
-    result = mods::hook::add_post<SwordUnequip>(svc_hook, force_sword_flourish_on_sheath);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed sword flourish on sheath");
     }
 
     if (mods::hook::add_pre<OnTransformLV>(svc_hook, on_transform_lv_on_pre) != MOD_OK) {

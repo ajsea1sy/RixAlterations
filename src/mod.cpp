@@ -51,7 +51,7 @@ static const char* const kBasicOptions[] = {"False", "True"};
 static const char* const kSwordFlourishOptions[] = {
     "Don't Override", "Always Flourish", "Never Flourish"};
 static const char* const kWeatherOptions[] = {
-    "Don't Override", "Clear", "Rain", "Thunder", "Cloudy"};
+    "Don't Override", "Clear", "Rain", "Thunderstorm", "Cloudy"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -366,7 +366,6 @@ ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle, UiElem
     control.options = kBasicOptions;
     control.option_count = 2;
     svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
-    svc_ui->pane_add_text(mod_ctx, right, kWolfWeaponsDescription, nullptr);
     svc_ui->pane_add_section(mod_ctx, right, "Invisible Equipment");
     return build_invisible_tab(mod_ctx, 0, right, 0, nullptr, nullptr);
 }
@@ -381,7 +380,7 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiEl
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarSwordFlourish;
     control.options = kSwordFlourishOptions;
-    control.option_count = 5;
+    control.option_count = 3;
     return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
 }
 
@@ -395,7 +394,7 @@ ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle, UiEleme
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarWeather;
     control.options = kWeatherOptions;
-    control.option_count = 3;
+    control.option_count = 5;
     return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
 }
 

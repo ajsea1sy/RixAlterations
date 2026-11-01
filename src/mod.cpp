@@ -50,7 +50,8 @@ constexpr const char* kInvisibleDescription =
 static const char* const kBasicOptions[] = {"False", "True"};
 static const char* const kSwordFlourishOptions[] = {
     "Don't Override", "Always Flourish", "Never Flourish"};
-static const char* const kWeatherOptions[] = {"Don't Override", "Clear", "Thunder"};
+static const char* const kWeatherOptions[] = {
+    "Don't Override", "Clear", "Rain", "Thunder", "Cloudy"};
 static const char* const kDominionRodOptions[] = {
     "False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {
@@ -380,7 +381,7 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiEl
     control.binding = UI_BINDING_CONFIG_VAR;
     control.config_var = g_cvarSwordFlourish;
     control.options = kSwordFlourishOptions;
-    control.option_count = 3;
+    control.option_count = 5;
     return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
 }
 
@@ -588,8 +589,16 @@ MOD_EXPORT ModResult mod_update(ModError*) {
         dKyw_rain_set(0);
         dKy_getEnvlight()->mThunderEff.mMode = 0;
     } else if (g_weather == 2) {
+        dKyw_rain_set(125);
+        dKy_getEnvlight()->mThunderEff.mMode = 0;
+    } else if (g_weather == 3) {
         dKyw_rain_set(250);
         dKy_getEnvlight()->mThunderEff.mMode = 1;
+    } else if (g_weather == 4) {
+        dKyw_rain_set(0);
+        dKy_getEnvlight()->mThunderEff.mMode = 0;
+        dKy_getEnvlight()->mMoyaMode = 7;
+        dKy_getEnvlight()->mMoyaCount = 49;
     }
     return MOD_OK;
 }

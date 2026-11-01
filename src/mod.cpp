@@ -24,6 +24,7 @@ IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 // Hook targets
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
+DEFINE_HOOK_SYMBOL("daAlink_c::execute", int(daAlink_c*), AlinkExecute);
 
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
@@ -232,11 +233,23 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-void apply_sword_flourish(ModContext*, void*, void* retval, void*) {
-    if (retval == nullptr || g_swordFlourish == 0) {
+void apply_sword_flourish(ModContext*, void* args, void*, void*) {
+    if (g_swordFlourish == 0) {
         return;
     }
-    *static_cast<bool*>(retval) = g_swordFlourish == 1;
+
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (link == nullptr) {
+        return;
+    }
+
+    if (g_swordFlourish == 2) {
+        link->mSwordFlourishTimer = 0;
+    } else if (g_swordFlourish == 1 && (link->mEndResetFlg0 & 0x1000000) != 0 &&
+               link->mEquipItem == 0x103)
+    {
+        link->mSwordFlourishTimer = 30;
+    }
 }
 
 bool model_is_hidden(daAlink_c* link, J3DModel* model) {
@@ -354,9 +367,9 @@ void on_config_window_closed(ModContext*, UiWindowHandle, void*) {
     g_configWindow = 0;
 }
 // --- Config  ------------------------------------------------------------------------------
-ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle right,
     void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, right, "Wolf Weapons");
+    svc_ui->pane_add_section(mod_ctx, left, "Wolf Weapons");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Enabled";
@@ -365,14 +378,14 @@ ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle, UiElem
     control.config_var = g_cvarWolfWeapons;
     control.options = kBasicOptions;
     control.option_count = 2;
-    svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
-    svc_ui->pane_add_section(mod_ctx, right, "Invisible Equipment");
-    return build_invisible_tab(mod_ctx, 0, right, 0, nullptr, nullptr);
+    svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    svc_ui->pane_add_section(mod_ctx, left, "Invisible Equipment");
+    return build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
 }
 
-ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle,
     void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, right, "Sword Flourish Behavior");
+    svc_ui->pane_add_section(mod_ctx, left, "Sword Flourish Behavior");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Behavior";
@@ -381,12 +394,12 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle, UiEl
     control.config_var = g_cvarSwordFlourish;
     control.options = kSwordFlourishOptions;
     control.option_count = 3;
-    return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
+    return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 
-ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle, UiElementHandle right,
+ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle,
     void*, ModError*) {
-    svc_ui->pane_add_section(mod_ctx, right, "Scene Editor");
+    svc_ui->pane_add_section(mod_ctx, left, "Scene Editor");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN;
     control.label = "Weather";
@@ -395,7 +408,7 @@ ModResult build_scene_page(ModContext*, UiWindowHandle, UiElementHandle, UiEleme
     control.config_var = g_cvarWeather;
     control.options = kWeatherOptions;
     control.option_count = 5;
-    return svc_ui->pane_add_control(mod_ctx, right, &control, nullptr);
+    return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 
 void on_open_config(ModContext*, void*) {
@@ -541,14 +554,14 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword visibility");
     }
-    result = mods::hook::add_post<WolfSwordDraw>(svc_hook, apply_sword_flourish);
-    if (result != MOD_OK) {
-        return mods::set_error(error, result, "failed sword flourish behavior");
-    }
-
     result = mods::hook::add_post<WolfShieldDraw>(svc_hook, keepWolfShieldVisible);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed shield visibility");
+    }
+
+    result = mods::hook::add_post<AlinkExecute>(svc_hook, apply_sword_flourish);
+    if (result != MOD_OK) {
+        return mods::set_error(error, result, "failed sword flourish behavior");
     }
 
     if (mods::hook::add_pre<OnTransformLV>(svc_hook, on_transform_lv_on_pre) != MOD_OK) {
@@ -578,7 +591,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed to register mod panel");
     }
 
-    mods::log::info("RixsAlterations initialized (Wolf Weapons option = {})", g_wolfWeapons ? 1 : 0);
+    mods::log::info("RixsAlterations initialized", g_wolfWeapons ? 1 : 0);
     return MOD_OK;
 }
 

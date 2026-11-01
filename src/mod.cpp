@@ -233,6 +233,13 @@ HookAction override_sword_flourish_criteria(ModContext*, void* args, void*, void
         return HOOK_CONTINUE;
     }
 
+    static int lastMode = -1;
+    if (lastMode != g_swordFlourish) {
+        lastMode = g_swordFlourish;
+        mods::log::info("Sword Flourish hook active: mode {}, item 0x{:X}, timer {}",
+            g_swordFlourish, link->mEquipItem, link->mSwordFlourishTimer);
+    }
+
     if (g_swordFlourish == 2) {
         link->mSwordFlourishTimer = 0;
     } else if (g_swordFlourish == 1 && link->mEquipItem == 0x103) {

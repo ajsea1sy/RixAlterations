@@ -23,7 +23,7 @@ IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 // Hook targets
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
-DEFINE_HOOK_SYMBOL("daAlink_c::execute", int(daAlink_c*), AlinkExecute);
+DEFINE_HOOK_SYMBOL("daAlink_c::checkItemChangeFromButton", BOOL(daAlink_c*), ItemChangeFromButton);
 
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);
@@ -227,11 +227,7 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-void apply_sword_flourish(ModContext*, void* args, void*, void*) {
-    if (g_swordFlourish == 0) {
-        return;
-    }
-
+void override_sword_flourish_criteria(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link == nullptr) {
         return;
@@ -513,7 +509,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         return mods::set_error(error, result, "failed shield visibility");
     }
 
-    result = mods::hook::add_post<AlinkExecute>(svc_hook, apply_sword_flourish);
+    result = mods::hook::add_pre<ItemChangeFromButton>(svc_hook, override_sword_flourish_criteria);
     if (result != MOD_OK) {
         return mods::set_error(error, result, "failed sword flourish behavior");
     }

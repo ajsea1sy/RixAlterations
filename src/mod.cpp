@@ -227,10 +227,10 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     }
 }
 
-void override_sword_flourish_criteria(ModContext*, void* args, void*, void*) {
+HookAction override_sword_flourish_criteria(ModContext*, void* args, void*, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link == nullptr) {
-        return;
+        return HOOK_CONTINUE;
     }
 
     if (g_swordFlourish == 2) {
@@ -238,6 +238,7 @@ void override_sword_flourish_criteria(ModContext*, void* args, void*, void*) {
     } else if (g_swordFlourish == 1 && link->mEquipItem == 0x103) {
         link->mSwordFlourishTimer = 30;
     }
+    return HOOK_CONTINUE;
 }
 
 bool model_is_hidden(daAlink_c* link, J3DModel* model) {

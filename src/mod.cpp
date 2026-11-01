@@ -23,7 +23,7 @@ IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
 // Hook targets
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
 DEFINE_HOOK_SYMBOL("daAlink_c::checkShieldDraw", bool(daAlink_c*), WolfShieldDraw);
-DEFINE_HOOK_SYMBOL("daAlink_c::checkItemChangeFromButton", BOOL(daAlink_c*), ItemChangeFromButton);
+DEFINE_HOOK(&daAlink_c::checkItemChangeFromButton, ItemChangeFromButton);
 
 DEFINE_HOOK(&dSv_player_status_b_c::onTransformLV, OnTransformLV);
 DEFINE_HOOK(&dSv_player_status_b_c::offTransformLV, OffTransformLV);

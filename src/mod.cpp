@@ -8,17 +8,21 @@
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_arrow.h"
 #include "d/actor/d_a_crod.h"
-#include "d/actor/d_a_spinner.h"
+#include "d/actor/d_a_nbomb.h"
 #include "d/actor/d_a_player.h"
+#include "d/actor/d_a_spinner.h"
+#include "d/d_cc_uty.h"
 #include "d/d_com_inf_game.h"
 #include "d/d_save.h"
 #include "d/d_camera.h"
 #include "f_op/f_op_actor_mng.h"
+#include "f_pc/f_pc_name.h"
 #include "m_Do/m_Do_controller_pad.h"
 
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 DEFINE_MOD();
 
@@ -41,8 +45,10 @@ DEFINE_HOOK(&daArrow_c::draw, ArrowDraw);
 DEFINE_HOOK(&dCamera_c::updatePad, CameraUpdatePad);
 DEFINE_HOOK(&daAlink_c::setBodyAngleToCamera, LinkCameraLook);
 DEFINE_HOOK(&daAlink_c::procCoSubjectivity, LinkSubjectivity);
-DEFINE_HOOK_SYMBOL("dComIfGs_setMemoryToCard", void(u8*, int), SaveMemoryToCard);
-DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartStage);
+DEFINE_HOOK(&SaveMemoryToCard, SaveMemoryToCard);
+DEFINE_HOOK(&StartStage, StartStage);
+DEFINE_HOOK(&at_power_check, AtPowerCheck);
+DEFINE_HOOK(&cc_at_check, CcAtCheck);
 
 namespace {
 constexpr int kTransformLevel = 3;
@@ -54,11 +60,20 @@ constexpr uint32_t kLocationMagic = 0x4C4F4352;
 constexpr uint16_t kLocationVersion = 1;
 constexpr size_t kStageNameCapacity = 16;
 constexpr uint32_t kSaveSlotCount = 3;
+constexpr u16 kMaxSafeAttackPower = 0x7FFF;
+constexpr size_t kDamageContextDepth = 8;
+
+enum DamageMode {
+    DAMAGE_OFF = 0,
+    DAMAGE_ALL_ATTACKS = 1,
+    DAMAGE_EXPLOSIONS = 2,
+};
 
 constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
     "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
 static const char* const kBasicOptions[] = {"False", "True"};
+static const char* const kDamageOptions[] = {"Off", "All Attacks", "Explosions"};
 static const char* const kDominionRodOptions[] = {"False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {"False", "True", "True (Bow Only)", "True (Arrows Only)"};
 
@@ -109,10 +124,12 @@ UiWindowHandle g_configWindow = 0;
 ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarDynamicFpv = 0;
 ConfigVarHandle g_cvarRememberLocation = 0;
+ConfigVarHandle g_cvarHydrogenBomb = 0;
 SaveObserverHandle g_locationSaveObserver = 0;
 bool g_wolfWeapons = false;
 bool g_dynamicFpv = false;
 bool g_rememberLocation = false;
+int g_hydrogenBombMode = DAMAGE_OFF;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
@@ -121,6 +138,8 @@ uint32_t g_activeSlot = 0;
 bool g_hasActiveSlot = false;
 PendingSave g_pendingLocationSave;
 LoadedLocation g_loadedLocation;
+fopAc_ac_c* g_damageTargets[kDamageContextDepth]{};
+size_t g_damageContextDepth = 0;
 
 struct StickState { f32 x; f32 y; f32 value; s16 angle; };
 struct CameraInputState { interface_of_controller_pad* pad = nullptr; StickState subStick{}; };
@@ -134,6 +153,43 @@ inline StickState cstick_read(const interface_of_controller_pad& pad) {
 inline void cstick_write(interface_of_controller_pad& pad, const StickState& stick) {
     pad.mCStickPosX = stick.x; pad.mCStickPosY = stick.y;
     pad.mCStickValue = stick.value; pad.mCStickAngle = stick.angle;
+}
+
+bool is_player_bomb(const fopAc_ac_c* actor) {
+    if (actor == nullptr || fopAcM_GetName(actor) != fpcNm_NBOMB_e) return false;
+    const auto* bomb = static_cast<const daNbomb_c*>(actor);
+    return bomb->mType == daNbomb_c::TYPE_NORMAL_PLAYER ||
+           bomb->mType == daNbomb_c::TYPE_WATER_PLAYER ||
+           bomb->mType == daNbomb_c::TYPE_INSECT_PLAYER;
+}
+
+HookAction cc_at_check_pre(ModContext*, void* args, void*, void*) {
+    if (g_damageContextDepth < kDamageContextDepth) {
+        g_damageTargets[g_damageContextDepth++] = mods::arg<fopAc_ac_c*>(args, 0);
+    }
+    return HOOK_CONTINUE;
+}
+
+void cc_at_check_post(ModContext*, void*, void*, void*) {
+    if (g_damageContextDepth > 0) {
+        g_damageTargets[--g_damageContextDepth] = nullptr;
+    }
+}
+
+void boost_player_damage(ModContext*, void* args, void*, void*) {
+    if (g_hydrogenBombMode == DAMAGE_OFF || g_damageContextDepth == 0) return;
+    auto* info = mods::arg<dCcU_AtInfo*>(args, 0);
+    if (info == nullptr || info->mpActor == nullptr || info->mpCollider == nullptr) return;
+
+    fopAc_ac_c* target = g_damageTargets[g_damageContextDepth - 1];
+    if (target == nullptr || fopAcM_GetName(target) == fpcNm_ALINK_e) return;
+
+    const bool directLinkAttack = fopAcM_GetName(info->mpActor) == fpcNm_ALINK_e;
+    const bool linkExplosion = is_player_bomb(info->mpActor);
+    const bool shouldBoost = g_hydrogenBombMode == DAMAGE_ALL_ATTACKS
+        ? (directLinkAttack || linkExplosion)
+        : linkExplosion;
+    if (shouldBoost) info->mAttackPower = kMaxSafeAttackPower;
 }
 
 bool valid_location(const LocationRecord& location) {
@@ -171,15 +227,8 @@ void reset_location_save_state(uint32_t slot) {
     g_pendingLocationSave = {};
     g_loadedLocation = {};
 }
-
-void clear_location_blob() {
-    const ModResult result = svc_save->delete_blob(mod_ctx, kLocationBlobName);
-    (void)result;
-}
-
-void on_new_location_save(ModContext*, uint32_t slot, void*) {
-    reset_location_save_state(slot);
-}
+void clear_location_blob() { svc_save->delete_blob(mod_ctx, kLocationBlobName); }
+void on_new_location_save(ModContext*, uint32_t slot, void*) { reset_location_save_state(slot); }
 void on_location_save_loaded(ModContext*, uint32_t slot, void*) {
     reset_location_save_state(slot);
     if (!g_rememberLocation) return;
@@ -196,12 +245,9 @@ void on_location_save_written(ModContext*, uint32_t slot, void*) {
         const ModResult result = svc_save->set_blob(mod_ctx, kLocationBlobName,
             &g_pendingLocationSave.location, sizeof(g_pendingLocationSave.location));
         if (result != MOD_OK) clear_location_blob();
-    } else if (slot == g_activeSlot) {
-        clear_location_blob();
-    }
+    } else if (slot == g_activeSlot) clear_location_blob();
     g_pendingLocationSave = {};
 }
-
 HookAction on_memory_to_card_pre(ModContext*, void* args, void*, void*) {
     g_pendingLocationSave = {};
     if (!g_rememberLocation) return HOOK_CONTINUE;
@@ -344,7 +390,8 @@ HookAction hide_spinner_draw(ModContext*, void*, void* retval, void*) {
     if (retval) *static_cast<int*>(retval) = 1;
     return HOOK_SKIP_ORIGINAL;
 }
-HookAction hide_arrow_draw(ModContext*, void*, void* retval, void*) {
+HookAction hide_arrow_draw(ModContext*, void* args, void* retval, void*) {
+    (void)args;
     const int mode = g_invisible[INVIS_BOW].mode;
     if (mode != HIDE_ALL && mode != HIDE_PART_B) return HOOK_CONTINUE;
     if (retval) *static_cast<int*>(retval) = 1;
@@ -390,6 +437,14 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     control.help_rml = "Remember Link's precise position when saving and loading the corresponding save it was memorized in.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRememberLocation;
     control.options = kBasicOptions; control.option_count = 2;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+    svc_ui->pane_add_section(mod_ctx, left, "Hydrogen Bomb");
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Damage";
+    control.help_rml = "Set Link's damage to the maximum safe value. All Attacks includes Link's attacks and player-owned bombs; Explosions boosts only player-owned bomb explosions. Link remains unaffected.";
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarHydrogenBomb;
+    control.options = kDamageOptions; control.option_count = 3;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 void on_open_config(ModContext*, void*) {
@@ -409,6 +464,10 @@ void on_dynamic_fpv_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* 
 void on_remember_location_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_rememberLocation = value && value->int_value != 0;
     if (!g_rememberLocation) { g_pendingLocationSave = {}; g_loadedLocation = {}; }
+}
+void on_hydrogen_bomb_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    const int mode = value ? static_cast<int>(value->int_value) : DAMAGE_OFF;
+    g_hydrogenBombMode = mode >= DAMAGE_OFF && mode <= DAMAGE_EXPLOSIONS ? mode : DAMAGE_OFF;
 }
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Mod Configurations");
@@ -446,6 +505,14 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarRememberLocation, on_remember_location_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch rememberPreciseLocation option");
 
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "hydrogenBombDamage"; desc.type = CONFIG_VAR_INT; desc.default_int = DAMAGE_OFF;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarHydrogenBomb);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register hydrogenBombDamage option");
+    value = DAMAGE_OFF;
+    if (svc_config->get_int(mod_ctx, g_cvarHydrogenBomb, &value) == MOD_OK) on_hydrogen_bomb_changed(nullptr, 0, &(ConfigVarValue{.int_value = value}), nullptr, nullptr);
+    result = svc_config->subscribe(mod_ctx, g_cvarHydrogenBomb, on_hydrogen_bomb_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch hydrogenBombDamage option");
+
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT; itemDesc.name = item.name; itemDesc.type = CONFIG_VAR_INT; itemDesc.default_int = 0;
         result = svc_config->register_var(mod_ctx, &itemDesc, &item.handle);
@@ -468,12 +535,18 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     mods::hook::add_pre<OffTransformLV>(svc_hook, on_transform_lv_off_pre);
     mods::hook::add_pre<SaveToCard>(svc_hook, on_save_to_card_pre);
     mods::hook::add_post<SaveToCard>(svc_hook, on_save_to_card_post);
-
     mods::hook::add_pre<CameraUpdatePad>(svc_hook, cstick_save);
     mods::hook::add_post<CameraUpdatePad>(svc_hook, cstick_restore);
     mods::hook::add_pre<LinkCameraLook>(svc_hook, cstick_replace);
     mods::hook::add_post<LinkCameraLook>(svc_hook, cam_look);
     mods::hook::add_post<LinkSubjectivity>(svc_hook, movement_speed);
+
+    result = mods::hook::add_pre<CcAtCheck>(svc_hook, cc_at_check_pre);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook actor damage context");
+    result = mods::hook::add_post<CcAtCheck>(svc_hook, cc_at_check_post);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to restore actor damage context");
+    result = mods::hook::add_post<AtPowerCheck>(svc_hook, boost_player_damage);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
 
     if (svc_save != nullptr) {
         result = svc_save->observe_saves(mod_ctx, on_save_replaced, on_save_replaced, nullptr, nullptr, nullptr);
@@ -487,9 +560,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         result = svc_save->observe_saves(mod_ctx, on_new_location_save, on_location_save_loaded,
             on_location_save_written, nullptr, &g_locationSaveObserver);
         if (result != MOD_OK) return mods::set_error(error, result, "failed to observe saves for precise location");
-    } else {
-        mods::log::warn("Save service unavailable; Remember Precise Location will not work");
-    }
+    } else mods::log::warn("Save service unavailable; Remember Precise Location will not work");
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT; panel.build = build_panel;
     result = svc_ui->register_mods_panel(mod_ctx, &panel);
@@ -515,6 +586,8 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_loadedLocation = {};
     g_rememberLocation = false;
     g_dynamicFpv = false;
+    g_hydrogenBombMode = DAMAGE_OFF;
+    g_damageContextDepth = 0;
     g_wolfWeapons = false;
     sync_transform_level();
     g_forcing = false;
@@ -522,6 +595,7 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarWolfWeapons = 0;
     g_cvarDynamicFpv = 0;
     g_cvarRememberLocation = 0;
+    g_cvarHydrogenBomb = 0;
     for (InvisibleItem& item : g_invisible) { item.mode = HIDE_OFF; item.handle = 0; }
     return MOD_OK;
 }

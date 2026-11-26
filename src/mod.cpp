@@ -442,7 +442,7 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     svc_ui->pane_add_section(mod_ctx, left, "Hydrogen Bomb");
     control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Damage";
-    control.help_rml = "Set Link's damage to the maximum safe value. All Attacks includes Link's attacks and player-owned bombs; Explosions boosts only player-owned bomb explosions. Link remains unaffected.";
+    control.help_rml = "Set Link's damage to the maximum practical value. All Attacks includes Link's attacks and player-owned bombs; While Explosions boosts only player-owned bombs. Link remains unaffected.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarHydrogenBomb;
     control.options = kDamageOptions; control.option_count = 3;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);

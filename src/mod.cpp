@@ -379,7 +379,7 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     svc_ui->pane_add_section(mod_ctx, left, "Dynamic FPV");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
-    control.help_rml = "Use the right stick to control Link's movement direction and speed while in first-person view.";
+    control.help_rml = "In first-person view, allow moving Link with the left stick.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarDynamicFpv;
     control.options = kBasicOptions; control.option_count = 2;
     ModResult result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
@@ -387,7 +387,7 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     svc_ui->pane_add_section(mod_ctx, left, "Remember Precise Location");
     control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
-    control.help_rml = "Save and restore Link's precise position when saving and loading this save slot.";
+    control.help_rml = "Remember Link's precise position when saving and loading the corresponding save it was memorized in.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRememberLocation;
     control.options = kBasicOptions; control.option_count = 2;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);

@@ -45,8 +45,8 @@ DEFINE_HOOK(&daArrow_c::draw, ArrowDraw);
 DEFINE_HOOK(&dCamera_c::updatePad, CameraUpdatePad);
 DEFINE_HOOK(&daAlink_c::setBodyAngleToCamera, LinkCameraLook);
 DEFINE_HOOK(&daAlink_c::procCoSubjectivity, LinkSubjectivity);
-DEFINE_HOOK(&SaveMemoryToCard, SaveMemoryToCard);
-DEFINE_HOOK(&StartStage, StartStage);
+DEFINE_HOOK_SYMBOL("dComIfGs_setMemoryToCard", void(u8*, int), SaveMemoryToCard);
+DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartStage);
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
 
@@ -156,7 +156,7 @@ inline void cstick_write(interface_of_controller_pad& pad, const StickState& sti
 }
 
 bool is_player_bomb(const fopAc_ac_c* actor) {
-    if (actor == nullptr || fopAcM_GetName(actor) != fpcNm_NBOMB_e) return false;
+    if (actor == nullptr || fopAcM_GetName(const_cast<fopAc_ac_c*>(actor)) != fpcNm_NBOMB_e) return false;
     const auto* bomb = static_cast<const daNbomb_c*>(actor);
     return bomb->mType == daNbomb_c::TYPE_NORMAL_PLAYER ||
            bomb->mType == daNbomb_c::TYPE_WATER_PLAYER ||
@@ -509,7 +509,11 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->register_var(mod_ctx, &desc, &g_cvarHydrogenBomb);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to register hydrogenBombDamage option");
     value = DAMAGE_OFF;
-    if (svc_config->get_int(mod_ctx, g_cvarHydrogenBomb, &value) == MOD_OK) on_hydrogen_bomb_changed(nullptr, 0, &(ConfigVarValue{.int_value = value}), nullptr, nullptr);
+    if (svc_config->get_int(mod_ctx, g_cvarHydrogenBomb, &value) == MOD_OK) {
+        ConfigVarValue current{};
+        current.int_value = value;
+        on_hydrogen_bomb_changed(nullptr, 0, &current, nullptr, nullptr);
+    }
     result = svc_config->subscribe(mod_ctx, g_cvarHydrogenBomb, on_hydrogen_bomb_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch hydrogenBombDamage option");
 

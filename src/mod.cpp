@@ -49,6 +49,7 @@ DEFINE_HOOK_SYMBOL("dComIfGs_setMemoryToCard", void(u8*, int), SaveMemoryToCard)
 DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartStage);
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
+DEFINE_HOOK(&daAlink_c::setMatrix, LinkSetMatrix);
 
 namespace {
 constexpr int kTransformLevel = 3;
@@ -125,10 +126,14 @@ ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarDynamicFpv = 0;
 ConfigVarHandle g_cvarRememberLocation = 0;
 ConfigVarHandle g_cvarHydrogenBomb = 0;
+ConfigVarHandle g_cvarRightyLink = 0;
+ConfigVarHandle g_cvarNoHurtbox = 0;
 SaveObserverHandle g_locationSaveObserver = 0;
 bool g_wolfWeapons = false;
 bool g_dynamicFpv = false;
 bool g_rememberLocation = false;
+bool g_rightyLink = false;
+bool g_noHurtbox = false;
 int g_hydrogenBombMode = DAMAGE_OFF;
 bool g_forcing = false;
 bool g_originalLv3 = false;
@@ -161,6 +166,23 @@ bool is_player_bomb(const fopAc_ac_c* actor) {
     return bomb->mType == daNbomb_c::TYPE_NORMAL_PLAYER ||
            bomb->mType == daNbomb_c::TYPE_WATER_PLAYER ||
            bomb->mType == daNbomb_c::TYPE_INSECT_PLAYER;
+}
+
+HookAction no_hurtbox_pre(ModContext*, void* args, void* retval, void*) {
+    if (!g_noHurtbox) return HOOK_CONTINUE;
+    fopAc_ac_c* target = mods::arg<fopAc_ac_c*>(args, 0);
+    if (!target || fopAcM_GetName(target) != fpcNm_ALINK_e) return HOOK_CONTINUE;
+    if (retval) *static_cast<fopAc_ac_c**>(retval) = nullptr;
+    return HOOK_SKIP_ORIGINAL;
+}
+
+// Mirrors Link's root matrix along its local X axis. Held items and joint matrices derive from it.
+void righty_link_post(ModContext*, void* args, void*, void*) {
+    if (!g_rightyLink) return;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || !link->mpLinkModel) return;
+    f32 (*base)[4] = link->mpLinkModel->getBaseTRMtx();
+    for (int row = 0; row < 3; ++row) base[row][0] = -base[row][0];
 }
 
 HookAction cc_at_check_pre(ModContext*, void* args, void*, void*) {
@@ -419,6 +441,13 @@ ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle left, U
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarWolfWeapons;
     control.options = kBasicOptions; control.option_count = 2;
     svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    svc_ui->pane_add_section(mod_ctx, left, "Righty Link");
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
+    control.help_rml = "Mirrors Link's model, animations, and held items, while the rest of the world stays normal.";
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRightyLink;
+    control.options = kBasicOptions; control.option_count = 2;
+    svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
     svc_ui->pane_add_section(mod_ctx, left, "Invisible Equipment");
     return build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
 }
@@ -445,6 +474,14 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     control.help_rml = "Set Link's damage to the maximum practical value. All Attacks includes Link's attacks and player-owned bombs; While Explosions boosts only player-owned bombs. Link remains unaffected.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarHydrogenBomb;
     control.options = kDamageOptions; control.option_count = 3;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+    svc_ui->pane_add_section(mod_ctx, left, "No Hurtbox");
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
+    control.help_rml = "Link's hurtbox does not exist. Enemy and object attacks cannot register against him at all.";
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarNoHurtbox;
+    control.options = kBasicOptions; control.option_count = 2;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 void on_open_config(ModContext*, void*) {
@@ -468,6 +505,12 @@ void on_remember_location_changed(ModContext*, ConfigVarHandle, const ConfigVarV
 void on_hydrogen_bomb_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     const int mode = value ? static_cast<int>(value->int_value) : DAMAGE_OFF;
     g_hydrogenBombMode = mode >= DAMAGE_OFF && mode <= DAMAGE_EXPLOSIONS ? mode : DAMAGE_OFF;
+}
+void on_righty_link_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    g_rightyLink = value && value->int_value != 0;
+}
+void on_no_hurtbox_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    g_noHurtbox = value && value->int_value != 0;
 }
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Mod Configurations");
@@ -517,6 +560,22 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarHydrogenBomb, on_hydrogen_bomb_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch hydrogenBombDamage option");
 
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "rightyLink"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarRightyLink);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register rightyLink option");
+    value = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarRightyLink, &value) == MOD_OK) g_rightyLink = value != 0;
+    result = svc_config->subscribe(mod_ctx, g_cvarRightyLink, on_righty_link_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch rightyLink option");
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "noHurtbox"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarNoHurtbox);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register noHurtbox option");
+    value = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarNoHurtbox, &value) == MOD_OK) g_noHurtbox = value != 0;
+    result = svc_config->subscribe(mod_ctx, g_cvarNoHurtbox, on_no_hurtbox_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch noHurtbox option");
+
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT; itemDesc.name = item.name; itemDesc.type = CONFIG_VAR_INT; itemDesc.default_int = 0;
         result = svc_config->register_var(mod_ctx, &itemDesc, &item.handle);
@@ -551,6 +610,10 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) return mods::set_error(error, result, "failed to restore actor damage context");
     result = mods::hook::add_post<AtPowerCheck>(svc_hook, boost_player_damage);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
+    result = mods::hook::add_pre<CcAtCheck>(svc_hook, no_hurtbox_pre);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link hurtbox");
+    result = mods::hook::add_post<LinkSetMatrix>(svc_hook, righty_link_post);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model matrix");
 
     if (svc_save != nullptr) {
         result = svc_save->observe_saves(mod_ctx, on_save_replaced, on_save_replaced, nullptr, nullptr, nullptr);
@@ -589,6 +652,8 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_pendingLocationSave = {};
     g_loadedLocation = {};
     g_rememberLocation = false;
+    g_rightyLink = false;
+    g_noHurtbox = false;
     g_dynamicFpv = false;
     g_hydrogenBombMode = DAMAGE_OFF;
     g_damageContextDepth = 0;
@@ -600,6 +665,8 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarDynamicFpv = 0;
     g_cvarRememberLocation = 0;
     g_cvarHydrogenBomb = 0;
+    g_cvarRightyLink = 0;
+    g_cvarNoHurtbox = 0;
     for (InvisibleItem& item : g_invisible) { item.mode = HIDE_OFF; item.handle = 0; }
     return MOD_OK;
 }

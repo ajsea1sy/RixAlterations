@@ -51,7 +51,6 @@ DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartSt
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
 DEFINE_HOOK(&daAlink_c::setMatrix, LinkSetMatrix);
-DEFINE_HOOK(&J3DShapePacket::drawFast, ShapePacketDraw);
 DEFINE_HOOK(&daAlink_c::setCollision, LinkSetCollision);
 
 namespace {
@@ -183,26 +182,31 @@ void no_hurtbox_post(ModContext*, void* args, void*, void*) {
     }
 }
 
-// J3D bakes cull mode into material display lists, so it is flipped right before each shape draws.
-// Mirrored geometry has flipped winding. Draws are deferred, so Link's models are remembered by pointer.
-std::unordered_set<J3DModel*> g_linkModels;
+// Mirrored geometry has flipped winding. J3D bakes cull mode into each material packet's display
+// list, so the lists of Link's models are rebuilt with the opposite cull mode (no GX calls needed).
+std::unordered_set<J3DMatPacket*> g_flippedPackets;
 
-HookAction righty_link_track(ModContext*, void* args, void*, void*) {
-    if (g_rightyLink) {
-        if (J3DModel* model = mods::arg<J3DModel*>(args, 1)) g_linkModels.insert(model);
+void sync_model_cull(J3DModel* model, bool flipped) {
+    J3DModelData* data = model ? model->getModelData() : nullptr;
+    if (!data) return;
+    for (u16 i = 0; i < data->getMaterialNum(); ++i) {
+        J3DMatPacket* packet = model->getMatPacket(i);
+        if (!packet || (g_flippedPackets.count(packet) != 0) == flipped) continue;
+        J3DMaterial* material = packet->getMaterial();
+        J3DDisplayListObj* dl = packet->getDisplayListObj();
+        if (!material || !dl || !material->getColorBlock()) continue;
+        u8 original = material->getColorBlock()->getCullMode();
+        u8 target = original;
+        if (flipped) target = original == GX_CULL_BACK ? GX_CULL_FRONT : original == GX_CULL_FRONT ? GX_CULL_BACK : original;
+        material->setCullMode(target);
+        material->makeDisplayList_private(dl);
+        material->setCullMode(original);
+        if (flipped) g_flippedPackets.insert(packet); else g_flippedPackets.erase(packet);
     }
-    return HOOK_CONTINUE;
 }
 
 HookAction righty_link_cull(ModContext*, void* args, void*, void*) {
-    if (!g_rightyLink) return HOOK_CONTINUE;
-    auto* packet = mods::arg<J3DShapePacket*>(args, 0);
-    if (!packet || !packet->getShape() || !g_linkModels.count(packet->getModel())) return HOOK_CONTINUE;
-    J3DMaterial* material = packet->getShape()->getMaterial();
-    if (!material || !material->getColorBlock()) return HOOK_CONTINUE;
-    u8 mode = material->getColorBlock()->getCullMode();
-    if (mode == GX_CULL_BACK) GXSetCullMode(GX_CULL_FRONT);
-    else if (mode == GX_CULL_FRONT) GXSetCullMode(GX_CULL_BACK);
+    sync_model_cull(mods::arg<J3DModel*>(args, 1), g_rightyLink);
     return HOOK_CONTINUE;
 }
 
@@ -538,7 +542,6 @@ void on_hydrogen_bomb_changed(ModContext*, ConfigVarHandle, const ConfigVarValue
 }
 void on_righty_link_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_rightyLink = value && value->int_value != 0;
-    g_linkModels.clear();
 }
 void on_no_hurtbox_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_noHurtbox = value && value->int_value != 0;
@@ -643,9 +646,7 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
     result = mods::hook::add_post<LinkSetCollision>(svc_hook, no_hurtbox_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link hurtbox");
-    result = mods::hook::add_pre<LinkModelDraw>(svc_hook, righty_link_track);
-    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model tracking");
-    result = mods::hook::add_pre<ShapePacketDraw>(svc_hook, righty_link_cull);
+    result = mods::hook::add_pre<LinkModelDraw>(svc_hook, righty_link_cull);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model culling");
     result = mods::hook::add_post<LinkSetMatrix>(svc_hook, righty_link_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model matrix");

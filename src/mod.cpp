@@ -50,6 +50,7 @@ DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartSt
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
 DEFINE_HOOK(&daAlink_c::setMatrix, LinkSetMatrix);
+DEFINE_HOOK(&daAlink_c::setCollision, LinkSetCollision);
 
 namespace {
 constexpr int kTransformLevel = 3;
@@ -168,12 +169,41 @@ bool is_player_bomb(const fopAc_ac_c* actor) {
            bomb->mType == daNbomb_c::TYPE_INSECT_PLAYER;
 }
 
-HookAction no_hurtbox_pre(ModContext*, void* args, void* retval, void*) {
-    if (!g_noHurtbox) return HOOK_CONTINUE;
-    fopAc_ac_c* target = mods::arg<fopAc_ac_c*>(args, 0);
-    if (!target || fopAcM_GetName(target) != fpcNm_ALINK_e) return HOOK_CONTINUE;
-    if (retval) *static_cast<fopAc_ac_c**>(retval) = nullptr;
-    return HOOK_SKIP_ORIGINAL;
+// Clears Link's hurt cylinders from the collision target set after setCollision rebuilds them,
+// so attacks never register. This is the same mechanism the game uses while damage timers run.
+void no_hurtbox_post(ModContext*, void* args, void*, void*) {
+    if (!g_noHurtbox) return;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link) return;
+    for (int i = 0; i < 3; ++i) {
+        link->mTgCyls[i].OffTgSetBit();
+        link->mTgCyls[i].ResetTgHit();
+    }
+}
+
+// Swaps front/back culling on every material of a model. Mirrored geometry has flipped winding.
+void swap_model_cull_mode(J3DModel* model) {
+    if (!model || !model->getModelData()) return;
+    J3DModelData* data = model->getModelData();
+    for (u16 i = 0; i < data->getMaterialNum(); ++i) {
+        J3DMaterial* material = data->getMaterialNodePointer(i);
+        if (!material || !material->getColorBlock()) continue;
+        u8 mode = material->getColorBlock()->getCullMode();
+        if (mode == GX_CULL_FRONT) {
+            material->setCullMode(GX_CULL_BACK);
+        } else if (mode == GX_CULL_BACK) {
+            material->setCullMode(GX_CULL_FRONT);
+        }
+    }
+}
+
+HookAction righty_link_cull(ModContext*, void* args, void*, void*) {
+    if (g_rightyLink) swap_model_cull_mode(mods::arg<J3DModel*>(args, 1));
+    return HOOK_CONTINUE;
+}
+
+void righty_link_cull_restore(ModContext*, void* args, void*, void*) {
+    if (g_rightyLink) swap_model_cull_mode(mods::arg<J3DModel*>(args, 1));
 }
 
 // Mirrors Link's root matrix along its local X axis. Held items and joint matrices derive from it.
@@ -610,8 +640,12 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) return mods::set_error(error, result, "failed to restore actor damage context");
     result = mods::hook::add_post<AtPowerCheck>(svc_hook, boost_player_damage);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
-    result = mods::hook::add_pre<CcAtCheck>(svc_hook, no_hurtbox_pre);
+    result = mods::hook::add_post<LinkSetCollision>(svc_hook, no_hurtbox_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link hurtbox");
+    result = mods::hook::add_pre<LinkModelDraw>(svc_hook, righty_link_cull);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model culling");
+    result = mods::hook::add_post<LinkModelDraw>(svc_hook, righty_link_cull_restore);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model culling");
     result = mods::hook::add_post<LinkSetMatrix>(svc_hook, righty_link_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model matrix");
 

@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <unordered_set>
 
 DEFINE_MOD();
 
@@ -50,7 +49,6 @@ DEFINE_HOOK_SYMBOL("dComIfGs_setMemoryToCard", void(u8*, int), SaveMemoryToCard)
 DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartStage);
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
-DEFINE_HOOK(&daAlink_c::setMatrix, LinkSetMatrix);
 DEFINE_HOOK(&daAlink_c::setCollision, LinkSetCollision);
 
 namespace {
@@ -128,13 +126,16 @@ ConfigVarHandle g_cvarWolfWeapons = 0;
 ConfigVarHandle g_cvarDynamicFpv = 0;
 ConfigVarHandle g_cvarRememberLocation = 0;
 ConfigVarHandle g_cvarHydrogenBomb = 0;
-ConfigVarHandle g_cvarRightyLink = 0;
+ConfigVarHandle g_cvarLogging = 0;
 ConfigVarHandle g_cvarNoHurtbox = 0;
 SaveObserverHandle g_locationSaveObserver = 0;
 bool g_wolfWeapons = false;
 bool g_dynamicFpv = false;
 bool g_rememberLocation = false;
-bool g_rightyLink = false;
+bool g_logging = true;
+
+void log_info(const char* message) { if (g_logging) mods::log::info("{}", message); }
+void log_warn(const char* message) { if (g_logging) mods::log::warn("{}", message); }
 bool g_noHurtbox = false;
 int g_hydrogenBombMode = DAMAGE_OFF;
 bool g_forcing = false;
@@ -180,43 +181,6 @@ void no_hurtbox_post(ModContext*, void* args, void*, void*) {
         link->mTgCyls[i].OffTgSetBit();
         link->mTgCyls[i].ResetTgHit();
     }
-}
-
-// Mirrored geometry has flipped winding. J3D bakes cull mode into each material packet's display
-// list, so the lists of Link's models are rebuilt with the opposite cull mode (no GX calls needed).
-std::unordered_set<J3DMatPacket*> g_flippedPackets;
-
-void sync_model_cull(J3DModel* model, bool flipped) {
-    J3DModelData* data = model ? model->getModelData() : nullptr;
-    if (!data) return;
-    for (u16 i = 0; i < data->getMaterialNum(); ++i) {
-        J3DMatPacket* packet = model->getMatPacket(i);
-        if (!packet || (g_flippedPackets.count(packet) != 0) == flipped) continue;
-        J3DMaterial* material = packet->getMaterial();
-        J3DDisplayListObj* dl = packet->getDisplayListObj();
-        if (!material || !dl || !material->getColorBlock()) continue;
-        u8 original = material->getColorBlock()->getCullMode();
-        u8 target = original;
-        if (flipped) target = original == GX_CULL_BACK ? GX_CULL_FRONT : original == GX_CULL_FRONT ? GX_CULL_BACK : original;
-        material->setCullMode(target);
-        material->makeDisplayList_private(dl);
-        material->setCullMode(original);
-        if (flipped) g_flippedPackets.insert(packet); else g_flippedPackets.erase(packet);
-    }
-}
-
-HookAction righty_link_cull(ModContext*, void* args, void*, void*) {
-    sync_model_cull(mods::arg<J3DModel*>(args, 1), g_rightyLink);
-    return HOOK_CONTINUE;
-}
-
-// Mirrors Link's root matrix along its local X axis. Held items and joint matrices derive from it.
-void righty_link_post(ModContext*, void* args, void*, void*) {
-    if (!g_rightyLink) return;
-    auto* link = mods::arg<daAlink_c*>(args, 0);
-    if (!link || !link->mpLinkModel) return;
-    f32 (*base)[4] = link->mpLinkModel->getBaseTRMtx();
-    for (int row = 0; row < 3; ++row) base[row][0] = -base[row][0];
 }
 
 HookAction cc_at_check_pre(ModContext*, void* args, void*, void*) {
@@ -475,13 +439,6 @@ ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle left, U
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarWolfWeapons;
     control.options = kBasicOptions; control.option_count = 2;
     svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
-    svc_ui->pane_add_section(mod_ctx, left, "Righty Link");
-    control = UI_CONTROL_DESC_INIT;
-    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
-    control.help_rml = "Mirrors Link's model, animations, and held items, while the rest of the world stays normal.";
-    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRightyLink;
-    control.options = kBasicOptions; control.option_count = 2;
-    svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
     svc_ui->pane_add_section(mod_ctx, left, "Invisible Equipment");
     return build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
 }
@@ -500,15 +457,16 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     control.help_rml = "Remember Link's precise position when saving and loading the corresponding save it was memorized in.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRememberLocation;
     control.options = kBasicOptions; control.option_count = 2;
-    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
-    if (result != MOD_OK) return result;
+    return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+}
+ModResult build_cheats_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, left, "Hydrogen Bomb");
-    control = UI_CONTROL_DESC_INIT;
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Damage";
     control.help_rml = "Set Link's damage to the maximum practical value. All Attacks includes Link's attacks and player-owned bombs; While Explosions boosts only player-owned bombs. Link remains unaffected.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarHydrogenBomb;
     control.options = kDamageOptions; control.option_count = 3;
-    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    ModResult result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
     if (result != MOD_OK) return result;
     svc_ui->pane_add_section(mod_ctx, left, "No Hurtbox");
     control = UI_CONTROL_DESC_INIT;
@@ -518,12 +476,23 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     control.options = kBasicOptions; control.option_count = 2;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
+ModResult build_dev_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
+    svc_ui->pane_add_section(mod_ctx, left, "Logging");
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enable Logging";
+    control.help_rml = "Report traces and results. 0.1-1% FPS/Disk Write/Memory saved.";
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarLogging;
+    control.options = kBasicOptions; control.option_count = 2;
+    return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+}
 void on_open_config(ModContext*, void*) {
     if (g_configWindow) return;
-    UiTabDesc tabs[2] = {UI_TAB_DESC_INIT, UI_TAB_DESC_INIT};
+    UiTabDesc tabs[4] = {UI_TAB_DESC_INIT, UI_TAB_DESC_INIT, UI_TAB_DESC_INIT, UI_TAB_DESC_INIT};
     tabs[0].title = "Models"; tabs[0].build = build_models_page;
     tabs[1].title = "Gameplay"; tabs[1].build = build_gameplay_page;
-    UiWindowDesc desc = UI_WINDOW_DESC_INIT; desc.tabs = tabs; desc.tab_count = 2; desc.on_closed = on_config_window_closed;
+    tabs[2].title = "Cheats"; tabs[2].build = build_cheats_page;
+    tabs[3].title = "Dev"; tabs[3].build = build_dev_page;
+    UiWindowDesc desc = UI_WINDOW_DESC_INIT; desc.tabs = tabs; desc.tab_count = 4; desc.on_closed = on_config_window_closed;
     svc_ui->window_push(mod_ctx, &desc, &g_configWindow);
 }
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
@@ -540,8 +509,8 @@ void on_hydrogen_bomb_changed(ModContext*, ConfigVarHandle, const ConfigVarValue
     const int mode = value ? static_cast<int>(value->int_value) : DAMAGE_OFF;
     g_hydrogenBombMode = mode >= DAMAGE_OFF && mode <= DAMAGE_EXPLOSIONS ? mode : DAMAGE_OFF;
 }
-void on_righty_link_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    g_rightyLink = value && value->int_value != 0;
+void on_logging_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    g_logging = value && value->int_value != 0;
 }
 void on_no_hurtbox_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_noHurtbox = value && value->int_value != 0;
@@ -550,7 +519,7 @@ ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Mod Configurations");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_BUTTON; control.label = "Configure...";
-    control.help_rml = "Configure RixsAlterations options."; control.on_pressed = on_open_config;
+    control.help_rml = ""; control.on_pressed = on_open_config;
     return svc_ui->pane_add_control(mod_ctx, panel, &control, nullptr);
 }
 }
@@ -594,13 +563,13 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarHydrogenBomb, on_hydrogen_bomb_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch hydrogenBombDamage option");
 
-    desc = CONFIG_VAR_DESC_INIT; desc.name = "rightyLink"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
-    result = svc_config->register_var(mod_ctx, &desc, &g_cvarRightyLink);
-    if (result != MOD_OK) return mods::set_error(error, result, "failed to register rightyLink option");
-    value = 0;
-    if (svc_config->get_int(mod_ctx, g_cvarRightyLink, &value) == MOD_OK) g_rightyLink = value != 0;
-    result = svc_config->subscribe(mod_ctx, g_cvarRightyLink, on_righty_link_changed, nullptr, nullptr);
-    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch rightyLink option");
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "enableLogging"; desc.type = CONFIG_VAR_INT; desc.default_int = 1;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarLogging);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register enableLogging option");
+    value = 1;
+    if (svc_config->get_int(mod_ctx, g_cvarLogging, &value) == MOD_OK) g_logging = value != 0;
+    result = svc_config->subscribe(mod_ctx, g_cvarLogging, on_logging_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch enableLogging option");
 
     desc = CONFIG_VAR_DESC_INIT; desc.name = "noHurtbox"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
     result = svc_config->register_var(mod_ctx, &desc, &g_cvarNoHurtbox);
@@ -646,14 +615,10 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
     result = mods::hook::add_post<LinkSetCollision>(svc_hook, no_hurtbox_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link hurtbox");
-    result = mods::hook::add_pre<LinkModelDraw>(svc_hook, righty_link_cull);
-    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model culling");
-    result = mods::hook::add_post<LinkSetMatrix>(svc_hook, righty_link_post);
-    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link model matrix");
 
     if (svc_save != nullptr) {
         result = svc_save->observe_saves(mod_ctx, on_save_replaced, on_save_replaced, nullptr, nullptr, nullptr);
-        if (result != MOD_OK) mods::log::warn("could not observe Wolf Weapons save events");
+        if (result != MOD_OK) log_warn("could not observe Wolf Weapons save events");
         result = mods::hook::add_pre<SaveMemoryToCard>(svc_hook, on_memory_to_card_pre);
         if (result != MOD_OK) return mods::set_error(error, result, "failed to hook save memory for precise location");
         result = mods::hook::add_pre<StartStage>(svc_hook, on_start_stage_pre);
@@ -663,12 +628,12 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
         result = svc_save->observe_saves(mod_ctx, on_new_location_save, on_location_save_loaded,
             on_location_save_written, nullptr, &g_locationSaveObserver);
         if (result != MOD_OK) return mods::set_error(error, result, "failed to observe saves for precise location");
-    } else mods::log::warn("Save service unavailable; Remember Precise Location will not work");
+    } else log_warn("Save service unavailable; Remember Precise Location will not work");
 
     UiModsPanelDesc panel = UI_MODS_PANEL_DESC_INIT; panel.build = build_panel;
     result = svc_ui->register_mods_panel(mod_ctx, &panel);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to register mod panel");
-    mods::log::info("RixsAlterations initialized");
+    log_info("RixsAlterations initialized");
     return MOD_OK;
 }
 
@@ -688,7 +653,7 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_pendingLocationSave = {};
     g_loadedLocation = {};
     g_rememberLocation = false;
-    g_rightyLink = false;
+    g_logging = true;
     g_noHurtbox = false;
     g_dynamicFpv = false;
     g_hydrogenBombMode = DAMAGE_OFF;
@@ -701,7 +666,7 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarDynamicFpv = 0;
     g_cvarRememberLocation = 0;
     g_cvarHydrogenBomb = 0;
-    g_cvarRightyLink = 0;
+    g_cvarLogging = 0;
     g_cvarNoHurtbox = 0;
     for (InvisibleItem& item : g_invisible) { item.mode = HIDE_OFF; item.handle = 0; }
     return MOD_OK;

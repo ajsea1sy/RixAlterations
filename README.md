@@ -1,5 +1,5 @@
 # Rix's Alterations
-Another multifaceted Dusklight mod, but with non-ambitious gameplay tweaks. Not aimed toward game-changing elements.
+Another multifaceted Dusklight mod, with gameplay tweaks. It has no goal of what it should accomplish, I just think of an idea and dump it here.
 
 ---
 

@@ -1,7 +1,9 @@
 #include "mods/service.hpp"
 #include "mods/svc/config.h"
+#include "mods/svc/file.h"
 #include "mods/svc/hook.hpp"
 #include "mods/svc/log.hpp"
+#include "mods/svc/overlay.h"
 #include "mods/svc/save.h"
 #include "mods/svc/ui.h"
 
@@ -24,10 +26,14 @@
 #include "f_pc/f_pc_name.h"
 #include "m_Do/m_Do_controller_pad.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
 
 DEFINE_MOD();
 
@@ -36,6 +42,8 @@ IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(ConfigService, svc_config);
 IMPORT_SERVICE(UiService, svc_ui);
 IMPORT_OPTIONAL_SERVICE(SaveService, svc_save);
+IMPORT_OPTIONAL_SERVICE(FileService, svc_file);
+IMPORT_OPTIONAL_SERVICE(OverlayService, svc_overlay);
 
 // Hook targets
 DEFINE_HOOK_SYMBOL("daAlink_c::checkSwordDraw", bool(daAlink_c*), WolfSwordDraw);
@@ -92,7 +100,9 @@ enum ExplosivesTweaksMode {
     EXPLOSIVES_BOMBS_GALORE = 2,
 };
 
-constexpr int kBombsGaloreCount = 5;
+constexpr int kBombsGaloreDefault = 5;
+constexpr int kBombsGaloreMin = 1;
+constexpr int kBombsGaloreMax = 12;
 constexpr f32 kBombsGaloreRadius = 60.0f;
 constexpr f32 kBombsGaloreHeight = 10.0f;
 
@@ -102,7 +112,9 @@ constexpr const char* kWolfWeaponsDescription =
     "Safe shows the same weapons but leaves the save untouched and simply hides Midna instead.";
 constexpr const char* kExplosivesTweaksDescription =
     "No Bomb Limit removes the game's limits of 3 active bombs and 2 active bomblings. "
-    "Bombs Galore does the same as well as spawning 5 extra bombs around Link whenever he pulls one out. The extra bombs match the type Link pulled out.";
+    "Bombs Galore does the same as well as spawning extra bombs around Link whenever he pulls one out. The extra bombs match the type Link pulled out.";
+constexpr const char* kBombsGaloreCountDescription =
+    "How many extra bombs Bombs Galore spawns around Link. Only used while Mode is Bombs Galore.";
 constexpr const char* kAlwaysPortalsDescription =
     "Show the warp portals as soon as the map opens, without talking to Midna or pressing the Portals keybind. "
     "The Portals keybind still hides them for the current map screen, and they are shown again the next time the map is opened.";
@@ -165,7 +177,12 @@ ConfigVarHandle g_cvarHydrogenBomb = 0;
 ConfigVarHandle g_cvarLogging = 0;
 ConfigVarHandle g_cvarNoHurtbox = 0;
 ConfigVarHandle g_cvarExplosivesTweaks = 0;
+ConfigVarHandle g_cvarBombsGaloreCount = 0;
 ConfigVarHandle g_cvarAlwaysPortals = 0;
+ConfigVarHandle g_cvarAssetReplacements = 0;
+ConfigVarHandle g_cvarAssetSourcePath = 0;
+ConfigVarHandle g_cvarAssetTargetFile = 0;
+ConfigVarHandle g_cvarAssetName = 0;
 SaveObserverHandle g_locationSaveObserver = 0;
 int g_wolfWeaponsMode = WOLF_WEAPONS_OFF;
 bool g_dynamicFpv = false;
@@ -177,6 +194,7 @@ void log_warn(const char* message) { if (g_logging) mods::log::warn("{}", messag
 bool g_noHurtbox = false;
 int g_hydrogenBombMode = DAMAGE_OFF;
 int g_explosivesTweaksMode = EXPLOSIVES_OFF;
+int g_bombsGaloreCount = kBombsGaloreDefault;
 bool g_alwaysPortals = false;
 bool g_forcePortals = false;
 bool g_forcing = false;
@@ -217,8 +235,6 @@ struct BombPull { fopAc_ac_c* held = nullptr; int item = dItemNo_NONE_e; bool ac
 BombCounters s_bombCounters;
 BombPull s_bombPull;
 
-// The 3 bomb and 2 bombling limits are only enforced inside checkNewItemChange. Hiding the counters
-// for the duration of that call lifts both limits without changing any other item rule.
 HookAction check_new_item_change_pre(ModContext*, void* args, void*, void*) {
     if (s_bombCounters.saved || g_explosivesTweaksMode == EXPLOSIVES_OFF) return HOOK_CONTINUE;
     auto* link = mods::arg<daAlink_c*>(args, 0);
@@ -241,10 +257,12 @@ void check_new_item_change_post(ModContext*, void* args, void*, void*) {
 }
 
 void spawn_extra_bombs(daAlink_c* link, int bombItem) {
-    constexpr s16 kAngleStep = static_cast<s16>(0x10000 / kBombsGaloreCount);
+    const int count = g_bombsGaloreCount;
+    if (count <= 0) return;
+    const s16 angleStep = static_cast<s16>(0x10000 / count);
     const cXyz center = link->current.pos;
-    for (int i = 0; i < kBombsGaloreCount; ++i) {
-        const s16 angle = static_cast<s16>(kAngleStep * i);
+    for (int i = 0; i < count; ++i) {
+        const s16 angle = static_cast<s16>(angleStep * i);
         cXyz position = center;
         position.x += cM_ssin(angle) * kBombsGaloreRadius;
         position.z += cM_scos(angle) * kBombsGaloreRadius;
@@ -257,8 +275,7 @@ void spawn_extra_bombs(daAlink_c* link, int bombItem) {
     }
 }
 
-// setItemActor creates the held bomb for the equipped item, so a successful pull is detected by the
-// kept item actor changing to a player made bomb.
+
 HookAction set_item_actor_pre(ModContext*, void* args, void*, void*) {
     s_bombPull = {};
     if (g_explosivesTweaksMode != EXPLOSIVES_BOMBS_GALORE) return HOOK_CONTINUE;
@@ -282,8 +299,7 @@ void set_item_actor_post(ModContext*, void* args, void*, void*) {
     spawn_extra_bombs(link, s_bombPull.item);
 }
 
-// Clears Link's hurt cylinders from the collision target set after setCollision rebuilds them,
-// so attacks never register. This is the same mechanism the game uses while damage timers run.
+
 void no_hurtbox_post(ModContext*, void* args, void*, void*) {
     if (!g_noHurtbox) return;
     auto* link = mods::arg<daAlink_c*>(args, 0);
@@ -489,8 +505,7 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link && link->checkWolf() && link->checkShieldGet() && link->getShieldChangeWaitTimer() == 0 && !link->checkNoResetFlg2(daPy_py_c::FLG2_UNK_4080000)) *static_cast<bool*>(retval) = true;
 }
-// Safe mode leaves the save alone, so Midna still rides along. Culling her draw (and the real
-// shadow Link adds for her) keeps Wolf Link looking weapon equipped; NPC appearances are untouched.
+
 HookAction midna_draw(ModContext*, void* args, void* retval, void*) {
     if (g_wolfWeaponsMode != WOLF_WEAPONS_SAFE) return HOOK_CONTINUE;
     daPy_py_c* player = daPy_getLinkPlayerActorClass();
@@ -545,6 +560,389 @@ void on_invisible_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* va
     auto* item = static_cast<InvisibleItem*>(user);
     item->mode = value ? static_cast<int>(value->int_value) : HIDE_OFF;
 }
+
+// Asset replacement: overlays a game disc file with an .arc the user keeps on their computer.
+
+constexpr size_t kMaxAssetReplacements = 16;
+constexpr size_t kAssetNameMaxLength = 64;
+constexpr size_t kAssetPathMaxLength = 512;
+constexpr const char* kAssetObjectFolder = "/res/Object/";
+constexpr const char* kAssetSourceDescription =
+    "Full path to the .arc file on your computer, for example C:\\Models\\myfile.arc.";
+constexpr const char* kAssetTargetDescription =
+    "The game file to replace, for example Alink.arc. A name without a folder is looked up in the "
+    "object folder on the game disc; a full disc path such as /res/Object/Alink.arc also works.";
+constexpr const char* kAssetNameDescription = "The name shown in the asset replacement list.";
+constexpr const char* kAssetModeDescription =
+    "Off restores the original file, On applies the replacement, and Delete forgets it. A change "
+    "takes effect the next time the game loads the file, usually after changing areas or "
+    "reloading a save.";
+constexpr const char* kAssetUnavailableText =
+    "Asset replacement is not available on this build of Dusklight.";
+static const char* const kAssetModeOptions[] = {"Off", "On", "Delete"};
+
+struct AssetReplacement {
+    bool active = false;
+    bool enabled = false;
+    std::string name;
+    std::string source;
+    std::string target;
+    OverlayHandle overlay = 0;
+    UiElementHandle control = 0;
+};
+
+std::array<AssetReplacement, kMaxAssetReplacements> g_assetReplacements{};
+
+std::string config_string_value(ConfigVarHandle handle) {
+    size_t length = 0;
+    if (handle == 0 || svc_config == nullptr ||
+        svc_config->get_string(mod_ctx, handle, nullptr, 0, &length) != MOD_OK || length == 0)
+    {
+        return {};
+    }
+    std::vector<char> buffer(length + 1, '\0');
+    if (svc_config->get_string(mod_ctx, handle, buffer.data(), buffer.size(), nullptr) != MOD_OK) {
+        return {};
+    }
+    return std::string{buffer.data(), length};
+}
+
+std::string trim_asset_text(const std::string& value) {
+    const auto is_space = [](char ch) {
+        return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+    };
+    size_t begin = 0;
+    size_t end = value.size();
+    while (begin < end && is_space(value[begin])) ++begin;
+    while (end > begin && is_space(value[end - 1])) --end;
+    return value.substr(begin, end - begin);
+}
+
+// Bare file names live in the object folder; anything with a folder is treated as a disc path.
+std::string resolve_asset_disc_path(const std::string& target) {
+    std::string path;
+    for (const char ch : trim_asset_text(target)) {
+        path += ch == '\\' ? '/' : ch;
+    }
+    if (path.empty()) return {};
+    if (path.front() == '/') return path;
+    if (path.find('/') != std::string::npos) return "/" + path;
+    return kAssetObjectFolder + path;
+}
+
+std::string escape_asset_field(const std::string& value) {
+    std::string escaped;
+    escaped.reserve(value.size());
+    for (const char ch : value) {
+        switch (ch) {
+        case '%': escaped += "%25"; break;
+        case '\t': escaped += "%09"; break;
+        case '\n': escaped += "%0A"; break;
+        case '\r': escaped += "%0D"; break;
+        default: escaped += ch; break;
+        }
+    }
+    return escaped;
+}
+
+int hex_digit_value(char ch) {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+
+bool unescape_asset_field(std::string_view value, std::string& out) {
+    out.clear();
+    out.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (value[i] != '%') {
+            out += value[i];
+            continue;
+        }
+        if (i + 2 >= value.size()) return false;
+        const int high = hex_digit_value(value[i + 1]);
+        const int low = hex_digit_value(value[i + 2]);
+        if (high < 0 || low < 0) return false;
+        out += static_cast<char>((high << 4) | low);
+        i += 2;
+    }
+    return true;
+}
+
+std::vector<std::string_view> split_asset_text(std::string_view text, char separator) {
+    std::vector<std::string_view> parts;
+    size_t start = 0;
+    while (true) {
+        const size_t position = text.find(separator, start);
+        if (position == std::string_view::npos) {
+            parts.push_back(text.substr(start));
+            return parts;
+        }
+        parts.push_back(text.substr(start, position - start));
+        start = position + 1;
+    }
+}
+
+// One entry per line, with the fields enabled, name, target and source separated by tabs and
+// percent-escaped so a value can never split a field.
+std::string serialize_asset_replacements() {
+    std::string serialized;
+    for (const AssetReplacement& asset : g_assetReplacements) {
+        if (!asset.active) continue;
+        if (!serialized.empty()) serialized += '\n';
+        serialized += asset.enabled ? '1' : '0';
+        serialized += '\t';
+        serialized += escape_asset_field(asset.name);
+        serialized += '\t';
+        serialized += escape_asset_field(asset.target);
+        serialized += '\t';
+        serialized += escape_asset_field(asset.source);
+    }
+    return serialized;
+}
+
+void load_asset_replacements(const std::string& serialized) {
+    for (AssetReplacement& asset : g_assetReplacements) asset = AssetReplacement{};
+    size_t next = 0;
+    for (const std::string_view line : split_asset_text(serialized, '\n')) {
+        if (line.empty() || next >= g_assetReplacements.size()) continue;
+        const auto fields = split_asset_text(line, '\t');
+        if (fields.size() != 4) continue;
+        std::string name;
+        std::string target;
+        std::string source;
+        if (!unescape_asset_field(fields[1], name) || !unescape_asset_field(fields[2], target) ||
+            !unescape_asset_field(fields[3], source))
+        {
+            continue;
+        }
+        name = trim_asset_text(name);
+        target = resolve_asset_disc_path(target);
+        source = trim_asset_text(source);
+        if (name.empty() || target.empty() || source.empty()) continue;
+        AssetReplacement& asset = g_assetReplacements[next++];
+        asset.active = true;
+        asset.enabled = fields[0] == "1";
+        asset.name = name.substr(0, kAssetNameMaxLength);
+        asset.target = target.substr(0, kAssetPathMaxLength);
+        asset.source = source.substr(0, kAssetPathMaxLength);
+    }
+}
+
+void save_asset_replacements() {
+    if (g_cvarAssetReplacements == 0 || svc_config == nullptr) return;
+    const std::string serialized = serialize_asset_replacements();
+    const ModResult result =
+        svc_config->set_string(mod_ctx, g_cvarAssetReplacements, serialized.c_str());
+    if (result != MOD_OK && g_logging) mods::log::warn("could not save the asset replacements");
+}
+
+void remove_asset_overlay(AssetReplacement& asset) {
+    const OverlayHandle handle = asset.overlay;
+    asset.overlay = 0;
+    if (handle == 0 || svc_overlay == nullptr) return;
+    const ModResult result = svc_overlay->remove(mod_ctx, handle);
+    if (result != MOD_OK && g_logging) {
+        mods::log::warn("could not remove the overlay for '{}'", asset.target);
+    }
+}
+
+ModResult apply_asset_overlay(AssetReplacement& asset) {
+    if (asset.overlay != 0) return MOD_OK;
+    if (svc_file == nullptr || svc_overlay == nullptr) return MOD_UNAVAILABLE;
+    FileBuffer buffer = FILE_BUFFER_INIT;
+    ModResult result = svc_file->read_all(mod_ctx, asset.source.c_str(), &buffer);
+    if (result != MOD_OK) {
+        if (g_logging) mods::log::warn("could not read the replacement file '{}'", asset.source);
+        return result;
+    }
+    if (buffer.size == 0) {
+        svc_file->free(mod_ctx, &buffer);
+        if (g_logging) mods::log::warn("the replacement file '{}' is empty", asset.source);
+        return MOD_INVALID_ARGUMENT;
+    }
+    OverlayHandle handle = 0;
+    result = svc_overlay->add_buffer(mod_ctx, asset.target.c_str(), buffer.data, buffer.size, &handle);
+    svc_file->free(mod_ctx, &buffer);
+    if (result != MOD_OK) {
+        if (g_logging) mods::log::warn("could not overlay '{}'", asset.target);
+        return result;
+    }
+    asset.overlay = handle;
+    return MOD_OK;
+}
+
+void push_asset_toast(const char* message, bool warning) {
+    if (svc_ui == nullptr) return;
+    UiToastDesc toast = UI_TOAST_DESC_INIT;
+    toast.type = warning ? "warning" : nullptr;
+    toast.body_rml = message;
+    toast.duration_ms = 3000;
+    svc_ui->push_toast(mod_ctx, &toast);
+}
+
+AssetReplacement* find_free_asset_slot() {
+    for (AssetReplacement& asset : g_assetReplacements) {
+        if (!asset.active) return &asset;
+    }
+    return nullptr;
+}
+
+void delete_asset_replacement(AssetReplacement& asset) {
+    remove_asset_overlay(asset);
+    const UiElementHandle control = asset.control;
+    asset = AssetReplacement{};
+    save_asset_replacements();
+    if (control != 0 && svc_ui != nullptr) svc_ui->elem_set_visible(mod_ctx, control, false);
+}
+
+void set_asset_replacement_mode(AssetReplacement& asset, int mode) {
+    if (mode == 2) {
+        delete_asset_replacement(asset);
+        return;
+    }
+    const bool enable = mode == 1;
+    if (enable == asset.enabled) return;
+    if (enable) {
+        if (apply_asset_overlay(asset) != MOD_OK) {
+            asset.enabled = false;
+            push_asset_toast("The replacement file could not be applied.", true);
+            return;
+        }
+        asset.enabled = true;
+    } else {
+        remove_asset_overlay(asset);
+        asset.enabled = false;
+    }
+    save_asset_replacements();
+}
+
+void asset_mode_get(ModContext*, void* user_data, UiControlValue* out_value) {
+    const auto* asset = static_cast<const AssetReplacement*>(user_data);
+    out_value->int_value = asset != nullptr && asset->active && asset->enabled ? 1 : 0;
+}
+
+void asset_mode_set(ModContext*, void* user_data, const UiControlValue* value) {
+    auto* asset = static_cast<AssetReplacement*>(user_data);
+    if (asset == nullptr || !asset->active || value == nullptr) return;
+    set_asset_replacement_mode(*asset, static_cast<int>(value->int_value));
+}
+
+void create_asset_replacement(ModContext*, void*) {
+    if (svc_file == nullptr || svc_overlay == nullptr) {
+        push_asset_toast(kAssetUnavailableText, true);
+        return;
+    }
+    const std::string name = trim_asset_text(config_string_value(g_cvarAssetName));
+    const std::string source = trim_asset_text(config_string_value(g_cvarAssetSourcePath));
+    const std::string target = resolve_asset_disc_path(config_string_value(g_cvarAssetTargetFile));
+    if (name.empty() || source.empty() || target.empty()) {
+        push_asset_toast("Fill in the replacement, the file to replace, and a name first.", true);
+        return;
+    }
+    if (name.size() > kAssetNameMaxLength || source.size() > kAssetPathMaxLength ||
+        target.size() > kAssetPathMaxLength)
+    {
+        push_asset_toast("One of the asset replacement fields is too long.", true);
+        return;
+    }
+    if (target.find(':') != std::string::npos) {
+        push_asset_toast("Replace What File must be a game disc path or a plain file name.", true);
+        return;
+    }
+    AssetReplacement* asset = find_free_asset_slot();
+    if (asset == nullptr) {
+        push_asset_toast("The asset replacement list is full.", true);
+        return;
+    }
+    if (svc_file->check(mod_ctx, source.c_str()) != MOD_OK) {
+        push_asset_toast("The replacement file could not be found.", true);
+        return;
+    }
+    const UiElementHandle control = asset->control;
+    *asset = AssetReplacement{};
+    asset->active = true;
+    asset->enabled = true;
+    asset->name = name;
+    asset->source = source;
+    asset->target = target;
+    asset->control = control;
+    if (apply_asset_overlay(*asset) != MOD_OK) {
+        *asset = AssetReplacement{};
+        asset->control = control;
+        push_asset_toast("The replacement file could not be applied.", true);
+        return;
+    }
+    if (control != 0 && svc_ui != nullptr) {
+        svc_ui->control_set_label(mod_ctx, control, asset->name.c_str());
+        svc_ui->elem_set_visible(mod_ctx, control, true);
+    }
+    save_asset_replacements();
+    svc_config->set_string(mod_ctx, g_cvarAssetName, "");
+    svc_config->set_string(mod_ctx, g_cvarAssetSourcePath, "");
+    svc_config->set_string(mod_ctx, g_cvarAssetTargetFile, "");
+    push_asset_toast("Asset replacement added.", false);
+}
+
+ModResult add_asset_string_control(UiElementHandle pane, const char* label, const char* description,
+    ConfigVarHandle config_var, size_t max_length) {
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_STRING;
+    control.label = label;
+    control.help_rml = description;
+    control.binding = UI_BINDING_CONFIG_VAR;
+    control.config_var = config_var;
+    control.max_length = static_cast<int32_t>(max_length);
+    control.string_set_mode = UI_STRING_SET_ON_CHANGE;
+    return svc_ui->pane_add_control(mod_ctx, pane, &control, nullptr);
+}
+
+ModResult build_asset_replacement_section(UiElementHandle left) {
+    svc_ui->pane_add_section(mod_ctx, left, "Asset Replacement");
+    if (svc_file == nullptr || svc_overlay == nullptr) {
+        return svc_ui->pane_add_text(mod_ctx, left, kAssetUnavailableText, nullptr);
+    }
+    ModResult result = add_asset_string_control(left, "Replacement: Direct Location",
+        kAssetSourceDescription, g_cvarAssetSourcePath, kAssetPathMaxLength);
+    if (result != MOD_OK) return result;
+    result = add_asset_string_control(left, "Replace What File", kAssetTargetDescription,
+        g_cvarAssetTargetFile, kAssetPathMaxLength);
+    if (result != MOD_OK) return result;
+    result = add_asset_string_control(left, "Name", kAssetNameDescription, g_cvarAssetName,
+        kAssetNameMaxLength);
+    if (result != MOD_OK) return result;
+
+    UiControlDesc control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_BUTTON;
+    control.label = "CREATE";
+    control.help_rml = "Add the replacement above to the list below.";
+    control.on_pressed = create_asset_replacement;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+
+    for (size_t i = 0; i < g_assetReplacements.size(); ++i) {
+        AssetReplacement& asset = g_assetReplacements[i];
+        const std::string label = asset.active ? asset.name : "Replacement " + std::to_string(i + 1);
+        control = UI_CONTROL_DESC_INIT;
+        control.kind = UI_CONTROL_DROPDOWN;
+        control.label = label.c_str();
+        control.help_rml = kAssetModeDescription;
+        control.binding = UI_BINDING_CALLBACKS;
+        control.get = asset_mode_get;
+        control.set = asset_mode_set;
+        control.user_data = &asset;
+        control.options = kAssetModeOptions;
+        control.option_count = 3;
+        UiElementHandle element = 0;
+        result = svc_ui->pane_add_control(mod_ctx, left, &control, &element);
+        if (result != MOD_OK) return result;
+        asset.control = element;
+        if (!asset.active) svc_ui->elem_set_visible(mod_ctx, element, false);
+    }
+    return MOD_OK;
+}
+
 ModResult build_invisible_tab(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
     for (InvisibleItem& item : g_invisible) {
         UiControlDesc control = UI_CONTROL_DESC_INIT;
@@ -562,9 +960,12 @@ ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle left, U
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Mode"; control.help_rml = kWolfWeaponsDescription;
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarWolfWeapons;
     control.options = kWolfWeaponsOptions; control.option_count = 3;
-    svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    ModResult result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
     svc_ui->pane_add_section(mod_ctx, left, "Invisible Equipment");
-    return build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
+    result = build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
+    if (result != MOD_OK) return result;
+    return build_asset_replacement_section(left);
 }
 ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, left, "Dynamic FPV");
@@ -614,13 +1015,20 @@ ModResult build_cheats_page(ModContext*, UiWindowHandle, UiElementHandle left, U
     control.help_rml = kExplosivesTweaksDescription;
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarExplosivesTweaks;
     control.options = kExplosivesTweaksOptions; control.option_count = 3;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_NUMBER; control.label = "Galore: # Of Bombs";
+    control.help_rml = kBombsGaloreCountDescription;
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarBombsGaloreCount;
+    control.min = kBombsGaloreMin; control.max = kBombsGaloreMax; control.step = 1;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 ModResult build_dev_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, left, "Logging");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
     control.kind = UI_CONTROL_DROPDOWN; control.label = "Enable Logging";
-    control.help_rml = "Report traces and results. 0.1-1% FPS/Disk Write/Memory saved.";
+    control.help_rml = "Report traces and results. Barely 0.1-1% FPS/Disk Write/Memory saved when disabling.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarLogging;
     control.options = kBasicOptions; control.option_count = 2;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
@@ -664,14 +1072,15 @@ void on_explosives_tweaks_changed(ModContext*, ConfigVarHandle, const ConfigVarV
     s_bombPull = {};
     s_bombCounters = {};
 }
+void on_bombs_galore_count_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    const int count = value ? static_cast<int>(value->int_value) : kBombsGaloreDefault;
+    g_bombsGaloreCount = count < kBombsGaloreMin ? kBombsGaloreMin : (count > kBombsGaloreMax ? kBombsGaloreMax : count);
+}
 void on_always_portals_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_alwaysPortals = value && value->int_value != 0;
     if (!g_alwaysPortals) g_forcePortals = false;
 }
 
-// The map only shows portals while mIsWarpMap is set, which vanilla toggles with the Portals keybind.
-// Forcing it once per map screen makes the map open as if that keybind had just been pressed; the
-// keybind itself still clears it, and the next map screen forces it again.
 HookAction field_map_create(ModContext*, void*, void*, void*) {
     g_forcePortals = g_alwaysPortals;
     return HOOK_CONTINUE;
@@ -680,7 +1089,6 @@ HookAction field_map_all_init(ModContext*, void* args, void*, void*) {
     if (!g_forcePortals) return HOOK_CONTINUE;
     g_forcePortals = false;
     auto* map = mods::arg<dMenu_Fmap_c*>(args, 0);
-    // Mirrors the gate the game itself applies before the Portals keybind is honoured.
     if (map && dComIfGs_isEventBit(dSv_event_flag_c::M_021)) map->mIsWarpMap = true;
     return HOOK_CONTINUE;
 }
@@ -764,6 +1172,22 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarExplosivesTweaks, on_explosives_tweaks_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch explosivesTweaks option");
 
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "bombsGaloreCount"; desc.type = CONFIG_VAR_INT; desc.default_int = kBombsGaloreDefault;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarBombsGaloreCount);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register bombsGaloreCount option");
+    value = kBombsGaloreDefault;
+    if (svc_config->get_int(mod_ctx, g_cvarBombsGaloreCount, &value) == MOD_OK) {
+        ConfigVarValue current{};
+        current.int_value = value;
+        on_bombs_galore_count_changed(nullptr, 0, &current, nullptr, nullptr);
+        if (value != g_bombsGaloreCount) {
+            result = svc_config->set_int(mod_ctx, g_cvarBombsGaloreCount, g_bombsGaloreCount);
+            if (result != MOD_OK) return mods::set_error(error, result, "failed to clamp bombsGaloreCount option");
+        }
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarBombsGaloreCount, on_bombs_galore_count_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch bombsGaloreCount option");
+
     desc = CONFIG_VAR_DESC_INIT; desc.name = "alwaysPortals"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
     result = svc_config->register_var(mod_ctx, &desc, &g_cvarAlwaysPortals);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to register alwaysPortals option");
@@ -775,6 +1199,35 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     }
     result = svc_config->subscribe(mod_ctx, g_cvarAlwaysPortals, on_always_portals_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch alwaysPortals option");
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "assetReplacements"; desc.type = CONFIG_VAR_STRING;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarAssetReplacements);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register assetReplacements option");
+    load_asset_replacements(config_string_value(g_cvarAssetReplacements));
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "assetSourcePath"; desc.type = CONFIG_VAR_STRING;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarAssetSourcePath);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register assetSourcePath option");
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "assetTargetFile"; desc.type = CONFIG_VAR_STRING;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarAssetTargetFile);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register assetTargetFile option");
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "assetName"; desc.type = CONFIG_VAR_STRING;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarAssetName);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register assetName option");
+
+    if (svc_file != nullptr && svc_overlay != nullptr) {
+        bool changed = false;
+        for (AssetReplacement& asset : g_assetReplacements) {
+            if (!asset.active || !asset.enabled) continue;
+            if (apply_asset_overlay(asset) == MOD_OK) continue;
+            asset.enabled = false;
+            changed = true;
+            if (g_logging) mods::log::warn("could not restore the asset replacement '{}'", asset.name);
+        }
+        if (changed) save_asset_replacements();
+    }
 
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT; itemDesc.name = item.name; itemDesc.type = CONFIG_VAR_INT; itemDesc.default_int = 0;
@@ -870,6 +1323,11 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_hydrogenBombMode = DAMAGE_OFF;
     g_damageContextDepth = 0;
     g_explosivesTweaksMode = EXPLOSIVES_OFF;
+    g_bombsGaloreCount = kBombsGaloreDefault;
+    for (AssetReplacement& asset : g_assetReplacements) {
+        remove_asset_overlay(asset);
+        asset = AssetReplacement{};
+    }
     g_alwaysPortals = false;
     g_forcePortals = false;
     s_bombPull = {};
@@ -886,7 +1344,12 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarLogging = 0;
     g_cvarNoHurtbox = 0;
     g_cvarExplosivesTweaks = 0;
+    g_cvarBombsGaloreCount = 0;
     g_cvarAlwaysPortals = 0;
+    g_cvarAssetReplacements = 0;
+    g_cvarAssetSourcePath = 0;
+    g_cvarAssetTargetFile = 0;
+    g_cvarAssetName = 0;
     for (InvisibleItem& item : g_invisible) { item.mode = HIDE_OFF; item.handle = 0; }
     return MOD_OK;
 }

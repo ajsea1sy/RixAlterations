@@ -1167,20 +1167,18 @@ void slippery_post(ModContext*, void* args, void*, void*) {
     g_savedGndPolyCodeValid = false;
     if (auto* link = mods::arg<daAlink_c*>(args, 0)) link->mGndPolySpecialCode = g_savedGndPolyCode;
 }
-HookAction wolf_anywhere_taro_wait_post(ModContext*, void* args, void*, void*) {
-    if (!g_wolfAnywhere) return HOOK_CONTINUE;
+void wolf_anywhere_taro_wait_post(ModContext*, void* args, void*, void*) {
+    if (!g_wolfAnywhere) return;
     auto* taro = mods::arg<daNpc_Taro_c*>(args, 0);
     if (taro && taro->mType == daNpc_Taro_c::TYPE_8 && taro->mEvtNo == 0x15) taro->mEvtNo = 0;
-    return HOOK_CONTINUE;
 }
-HookAction unburnable_shields_damage_post(ModContext*, void* args, void*, void*) {
-    if (!g_unburnableShields) return HOOK_CONTINUE;
+void unburnable_shields_damage_post(ModContext*, void* args, void*, void*) {
+    if (!g_unburnableShields) return;
     if (auto* link = mods::arg<daAlink_c*>(args, 0)) link->field_0x2fcb = 0;
-    return HOOK_CONTINUE;
 }
 HookAction unburnable_shields_arrow_pre(ModContext*, void* args, void*, void*) {
     if (!g_unburnableShields) return HOOK_CONTINUE;
-    if (mods::arg<int>(args, 1) != 0) mods::arg_ref<int>(args, 1) = 0;
+    if (mods::arg<int>(args, 2) != 0) mods::arg_ref<int>(args, 2) = 0;
     return HOOK_CONTINUE;
 }
 HookAction no_falloff_arrow_pre(ModContext*, void* args, void*, void*) {

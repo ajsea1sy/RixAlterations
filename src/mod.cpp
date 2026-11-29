@@ -1,3 +1,13 @@
+// Standard library headers must be parsed before the game headers. Aurora's
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "mods/service.hpp"
 #include "mods/svc/config.h"
 #include "mods/svc/file.h"
@@ -25,15 +35,6 @@
 #include "f_op/f_op_actor_mng.h"
 #include "f_pc/f_pc_name.h"
 #include "m_Do/m_Do_controller_pad.h"
-
-#include <array>
-#include <cmath>
-#include <cstdint>
-#include <cstring>
-#include <limits>
-#include <string>
-#include <string_view>
-#include <vector>
 
 DEFINE_MOD();
 

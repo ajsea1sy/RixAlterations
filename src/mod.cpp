@@ -491,7 +491,7 @@ void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
 }
 // Safe mode leaves the save alone, so Midna still rides along. Culling her draw (and the real
 // shadow Link adds for her) keeps Wolf Link looking weapon equipped; NPC appearances are untouched.
-HookAction midna_draw(ModContext*, void*, void* retval, void*) {
+HookAction midna_draw(ModContext*, void* args, void* retval, void*) {
     if (g_wolfWeaponsMode != WOLF_WEAPONS_SAFE) return HOOK_CONTINUE;
     daPy_py_c* player = daPy_getLinkPlayerActorClass();
     if (!player || !player->checkMidnaRide()) return HOOK_CONTINUE;

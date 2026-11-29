@@ -5,14 +5,19 @@
 #include "mods/svc/save.h"
 #include "mods/svc/ui.h"
 
+#include "SSystem/SComponent/c_math.h"
+
 #include "d/actor/d_a_alink.h"
 #include "d/actor/d_a_arrow.h"
 #include "d/actor/d_a_crod.h"
+#include "d/actor/d_a_midna.h"
 #include "d/actor/d_a_nbomb.h"
 #include "d/actor/d_a_player.h"
 #include "d/actor/d_a_spinner.h"
+#include "d/d_bomb.h"
 #include "d/d_cc_uty.h"
 #include "d/d_com_inf_game.h"
+#include "d/d_menu_fmap.h"
 #include "d/d_save.h"
 #include "d/d_camera.h"
 #include "f_op/f_op_actor_mng.h"
@@ -50,6 +55,11 @@ DEFINE_HOOK_SYMBOL("dComIfGp_setStartStage", void(dStage_startStage_c*), StartSt
 DEFINE_HOOK(&at_power_check, AtPowerCheck);
 DEFINE_HOOK(&cc_at_check, CcAtCheck);
 DEFINE_HOOK(&daAlink_c::setCollision, LinkSetCollision);
+DEFINE_HOOK(&daAlink_c::checkNewItemChange, CheckNewItemChange);
+DEFINE_HOOK(&daAlink_c::setItemActor, SetItemActor);
+DEFINE_HOOK(&daMidna_c::draw, MidnaDraw);
+DEFINE_HOOK(&dMenu_Fmap_c::_create, FieldMapCreate);
+DEFINE_HOOK(&dMenu_Fmap_c::all_map_init, FieldMapAllInit);
 
 namespace {
 constexpr int kTransformLevel = 3;
@@ -70,10 +80,36 @@ enum DamageMode {
     DAMAGE_EXPLOSIONS = 2,
 };
 
+enum WolfWeaponsMode {
+    WOLF_WEAPONS_OFF = 0,
+    WOLF_WEAPONS_LEGACY = 1,
+    WOLF_WEAPONS_SAFE = 2,
+};
+
+enum ExplosivesTweaksMode {
+    EXPLOSIVES_OFF = 0,
+    EXPLOSIVES_NO_BOMB_LIMIT = 1,
+    EXPLOSIVES_BOMBS_GALORE = 2,
+};
+
+constexpr int kBombsGaloreCount = 5;
+constexpr f32 kBombsGaloreRadius = 60.0f;
+constexpr f32 kBombsGaloreHeight = 10.0f;
+
 constexpr const char* kWolfWeaponsDescription =
     "Forces Wolf form to have weapons on the model's back just like the Ordon as Wolf segment. "
-    "Also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon.";
+    "Legacy also forces Transform Level 3 (Midna is not on back.) Charge attack will be unavailable. Neither will opening doors as Wolf nor tackling Ganon. "
+    "Safe shows the same weapons but leaves the save untouched and simply hides Midna instead.";
+constexpr const char* kExplosivesTweaksDescription =
+    "No Bomb Limit removes the game's limits of 3 active bombs and 2 active bomblings. "
+    "Bombs Galore does the same as well as spawning 5 extra bombs around Link whenever he pulls one out. The extra bombs match the type Link pulled out.";
+constexpr const char* kAlwaysPortalsDescription =
+    "Show the warp portals as soon as the map opens, without talking to Midna or pressing the Portals keybind. "
+    "The Portals keybind still hides them for the current map screen, and they are shown again the next time the map is opened.";
 static const char* const kBasicOptions[] = {"False", "True"};
+static const char* const kOnOffOptions[] = {"Off", "On"};
+static const char* const kWolfWeaponsOptions[] = {"Off", "Legacy", "Safe"};
+static const char* const kExplosivesTweaksOptions[] = {"Off", "No Bomb Limit", "Bombs Galore"};
 static const char* const kDamageOptions[] = {"Off", "All Attacks", "Explosions"};
 static const char* const kDominionRodOptions[] = {"False", "True", "True (Rod Only)", "True (Energy-Ball Only)"};
 static const char* const kBowOptions[] = {"False", "True", "True (Bow Only)", "True (Arrows Only)"};
@@ -128,8 +164,10 @@ ConfigVarHandle g_cvarRememberLocation = 0;
 ConfigVarHandle g_cvarHydrogenBomb = 0;
 ConfigVarHandle g_cvarLogging = 0;
 ConfigVarHandle g_cvarNoHurtbox = 0;
+ConfigVarHandle g_cvarExplosivesTweaks = 0;
+ConfigVarHandle g_cvarAlwaysPortals = 0;
 SaveObserverHandle g_locationSaveObserver = 0;
-bool g_wolfWeapons = false;
+int g_wolfWeaponsMode = WOLF_WEAPONS_OFF;
 bool g_dynamicFpv = false;
 bool g_rememberLocation = false;
 bool g_logging = true;
@@ -138,6 +176,9 @@ void log_info(const char* message) { if (g_logging) mods::log::info("{}", messag
 void log_warn(const char* message) { if (g_logging) mods::log::warn("{}", message); }
 bool g_noHurtbox = false;
 int g_hydrogenBombMode = DAMAGE_OFF;
+int g_explosivesTweaksMode = EXPLOSIVES_OFF;
+bool g_alwaysPortals = false;
+bool g_forcePortals = false;
 bool g_forcing = false;
 bool g_originalLv3 = false;
 bool g_selfWrite = false;
@@ -169,6 +210,76 @@ bool is_player_bomb(const fopAc_ac_c* actor) {
     return bomb->mType == daNbomb_c::TYPE_NORMAL_PLAYER ||
            bomb->mType == daNbomb_c::TYPE_WATER_PLAYER ||
            bomb->mType == daNbomb_c::TYPE_INSECT_PLAYER;
+}
+
+struct BombCounters { u8 active = 0; u8 bomblings = 0; bool saved = false; };
+struct BombPull { fopAc_ac_c* held = nullptr; int item = dItemNo_NONE_e; bool active = false; };
+BombCounters s_bombCounters;
+BombPull s_bombPull;
+
+// The 3 bomb and 2 bombling limits are only enforced inside checkNewItemChange. Hiding the counters
+// for the duration of that call lifts both limits without changing any other item rule.
+HookAction check_new_item_change_pre(ModContext*, void* args, void*, void*) {
+    if (s_bombCounters.saved || g_explosivesTweaksMode == EXPLOSIVES_OFF) return HOOK_CONTINUE;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link) return HOOK_CONTINUE;
+    s_bombCounters.active = link->mActiveBombNum;
+    s_bombCounters.bomblings = link->field_0x2fcf;
+    s_bombCounters.saved = true;
+    link->mActiveBombNum = 0;
+    link->field_0x2fcf = 0;
+    return HOOK_CONTINUE;
+}
+
+void check_new_item_change_post(ModContext*, void* args, void*, void*) {
+    if (!s_bombCounters.saved) return;
+    s_bombCounters.saved = false;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link) return;
+    link->mActiveBombNum = s_bombCounters.active;
+    link->field_0x2fcf = s_bombCounters.bomblings;
+}
+
+void spawn_extra_bombs(daAlink_c* link, int bombItem) {
+    constexpr s16 kAngleStep = static_cast<s16>(0x10000 / kBombsGaloreCount);
+    const cXyz center = link->current.pos;
+    for (int i = 0; i < kBombsGaloreCount; ++i) {
+        const s16 angle = static_cast<s16>(kAngleStep * i);
+        cXyz position = center;
+        position.x += cM_ssin(angle) * kBombsGaloreRadius;
+        position.z += cM_scos(angle) * kBombsGaloreRadius;
+        position.y += kBombsGaloreHeight;
+        if (bombItem == dItemNo_WATER_BOMB_e) {
+            dBomb_c::createWaterBombPlayer(&position);
+        } else {
+            dBomb_c::createNormalBombPlayer(&position);
+        }
+    }
+}
+
+// setItemActor creates the held bomb for the equipped item, so a successful pull is detected by the
+// kept item actor changing to a player made bomb.
+HookAction set_item_actor_pre(ModContext*, void* args, void*, void*) {
+    s_bombPull = {};
+    if (g_explosivesTweaksMode != EXPLOSIVES_BOMBS_GALORE) return HOOK_CONTINUE;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link || !link->checkReadyItem()) return HOOK_CONTINUE;
+    const int item = link->mEquipItem;
+    if (item != dItemNo_NORMAL_BOMB_e && item != dItemNo_WATER_BOMB_e) return HOOK_CONTINUE;
+    s_bombPull.active = true;
+    s_bombPull.item = item;
+    s_bombPull.held = link->mGrabItemAcKeep.getActor();
+    return HOOK_CONTINUE;
+}
+
+void set_item_actor_post(ModContext*, void* args, void*, void*) {
+    if (!s_bombPull.active) return;
+    s_bombPull.active = false;
+    auto* link = mods::arg<daAlink_c*>(args, 0);
+    if (!link) return;
+    fopAc_ac_c* held = link->mGrabItemAcKeep.getActor();
+    if (held == nullptr || held == s_bombPull.held || !is_player_bomb(held)) return;
+    spawn_extra_bombs(link, s_bombPull.item);
 }
 
 // Clears Link's hurt cylinders from the collision target set after setCollision rebuilds them,
@@ -343,7 +454,7 @@ void set_transform_lv3(bool on) {
     g_selfWrite = false;
 }
 void sync_transform_level() {
-    if (g_wolfWeapons) {
+    if (g_wolfWeaponsMode == WOLF_WEAPONS_LEGACY) {
         if (!dComIfGp_getLinkPlayer()) return;
         if (!g_forcing) { g_originalLv3 = dComIfGs_isTransformLV(kTransformLevel) != 0; g_forcing = true; }
         if (dComIfGs_isTransformLV(kTransformLevel)) set_transform_lv3(false);
@@ -369,14 +480,27 @@ void on_save_to_card_post(ModContext*, void*, void*, void*) {
 }
 void on_save_replaced(ModContext*, uint32_t, void*) { g_forcing = false; g_savePatched = false; }
 void keepWolfSwordVisible(ModContext*, void* args, void* retval, void*) {
-    if (!g_wolfWeapons || !retval) return;
+    if (g_wolfWeaponsMode == WOLF_WEAPONS_OFF || !retval) return;
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link && link->checkWolf() && link->checkSwordGet() && link->getSwordChangeWaitTimer() == 0 && !link->checkNoResetFlg2(daPy_py_c::FLG2_UNK_2080000)) *static_cast<bool*>(retval) = true;
 }
 void keepWolfShieldVisible(ModContext*, void* args, void* retval, void*) {
-    if (!g_wolfWeapons || !retval) return;
+    if (g_wolfWeaponsMode == WOLF_WEAPONS_OFF || !retval) return;
     auto* link = mods::arg<daAlink_c*>(args, 0);
     if (link && link->checkWolf() && link->checkShieldGet() && link->getShieldChangeWaitTimer() == 0 && !link->checkNoResetFlg2(daPy_py_c::FLG2_UNK_4080000)) *static_cast<bool*>(retval) = true;
+}
+// Safe mode leaves the save alone, so Midna still rides along. Culling her draw (and the real
+// shadow Link adds for her) keeps Wolf Link looking weapon equipped; NPC appearances are untouched.
+HookAction midna_draw(ModContext*, void*, void* retval, void*) {
+    if (g_wolfWeaponsMode != WOLF_WEAPONS_SAFE) return HOOK_CONTINUE;
+    daPy_py_c* player = daPy_getLinkPlayerActorClass();
+    if (!player || !player->checkMidnaRide()) return HOOK_CONTINUE;
+    if (auto* midna = mods::arg<daMidna_c*>(args, 0)) midna->onStateFlg1(daMidna_c::FLG1_SHADOW_NO_DRAW);
+    if (retval) *static_cast<int*>(retval) = 1;
+    return HOOK_SKIP_ORIGINAL;
+}
+void restore_midna_shadow() {
+    if (daMidna_c* midna = daPy_py_c::getMidnaActor()) midna->offStateFlg1(daMidna_c::FLG1_SHADOW_NO_DRAW);
 }
 bool model_is_hidden(daAlink_c* link, J3DModel* model) {
     if (!model) return false;
@@ -435,9 +559,9 @@ void on_config_window_closed(ModContext*, UiWindowHandle, void*) { g_configWindo
 ModResult build_models_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle right, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, left, "Wolf Weapons");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
-    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled"; control.help_rml = kWolfWeaponsDescription;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Mode"; control.help_rml = kWolfWeaponsDescription;
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarWolfWeapons;
-    control.options = kBasicOptions; control.option_count = 2;
+    control.options = kWolfWeaponsOptions; control.option_count = 3;
     svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
     svc_ui->pane_add_section(mod_ctx, left, "Invisible Equipment");
     return build_invisible_tab(mod_ctx, 0, left, right, nullptr, nullptr);
@@ -457,6 +581,14 @@ ModResult build_gameplay_page(ModContext*, UiWindowHandle, UiElementHandle left,
     control.help_rml = "Remember Link's precise position when saving and loading the corresponding save it was memorized in.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarRememberLocation;
     control.options = kBasicOptions; control.option_count = 2;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+    svc_ui->pane_add_section(mod_ctx, left, "Always Portals");
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Enabled";
+    control.help_rml = kAlwaysPortalsDescription;
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarAlwaysPortals;
+    control.options = kOnOffOptions; control.option_count = 2;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 ModResult build_cheats_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
@@ -474,6 +606,14 @@ ModResult build_cheats_page(ModContext*, UiWindowHandle, UiElementHandle left, U
     control.help_rml = "Link's hurtbox does not exist. Enemy and object attacks cannot register against him at all.";
     control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarNoHurtbox;
     control.options = kBasicOptions; control.option_count = 2;
+    result = svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
+    if (result != MOD_OK) return result;
+    svc_ui->pane_add_section(mod_ctx, left, "Explosives Tweaks");
+    control = UI_CONTROL_DESC_INIT;
+    control.kind = UI_CONTROL_DROPDOWN; control.label = "Mode";
+    control.help_rml = kExplosivesTweaksDescription;
+    control.binding = UI_BINDING_CONFIG_VAR; control.config_var = g_cvarExplosivesTweaks;
+    control.options = kExplosivesTweaksOptions; control.option_count = 3;
     return svc_ui->pane_add_control(mod_ctx, left, &control, nullptr);
 }
 ModResult build_dev_page(ModContext*, UiWindowHandle, UiElementHandle left, UiElementHandle, void*, ModError*) {
@@ -496,7 +636,10 @@ void on_open_config(ModContext*, void*) {
     svc_ui->window_push(mod_ctx, &desc, &g_configWindow);
 }
 void on_wolf_weapons_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
-    g_wolfWeapons = value && value->int_value != 0; sync_transform_level();
+    const int mode = value ? static_cast<int>(value->int_value) : WOLF_WEAPONS_OFF;
+    g_wolfWeaponsMode = mode >= WOLF_WEAPONS_OFF && mode <= WOLF_WEAPONS_SAFE ? mode : WOLF_WEAPONS_OFF;
+    if (g_wolfWeaponsMode != WOLF_WEAPONS_SAFE) restore_midna_shadow();
+    sync_transform_level();
 }
 void on_dynamic_fpv_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_dynamicFpv = value && value->int_value != 0;
@@ -515,6 +658,32 @@ void on_logging_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* valu
 void on_no_hurtbox_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
     g_noHurtbox = value && value->int_value != 0;
 }
+void on_explosives_tweaks_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    const int mode = value ? static_cast<int>(value->int_value) : EXPLOSIVES_OFF;
+    g_explosivesTweaksMode = mode >= EXPLOSIVES_OFF && mode <= EXPLOSIVES_BOMBS_GALORE ? mode : EXPLOSIVES_OFF;
+    s_bombPull = {};
+    s_bombCounters = {};
+}
+void on_always_portals_changed(ModContext*, ConfigVarHandle, const ConfigVarValue* value, const ConfigVarValue*, void*) {
+    g_alwaysPortals = value && value->int_value != 0;
+    if (!g_alwaysPortals) g_forcePortals = false;
+}
+
+// The map only shows portals while mIsWarpMap is set, which vanilla toggles with the Portals keybind.
+// Forcing it once per map screen makes the map open as if that keybind had just been pressed; the
+// keybind itself still clears it, and the next map screen forces it again.
+HookAction field_map_create(ModContext*, void*, void*, void*) {
+    g_forcePortals = g_alwaysPortals;
+    return HOOK_CONTINUE;
+}
+HookAction field_map_all_init(ModContext*, void* args, void*, void*) {
+    if (!g_forcePortals) return HOOK_CONTINUE;
+    g_forcePortals = false;
+    auto* map = mods::arg<dMenu_Fmap_c*>(args, 0);
+    // Mirrors the gate the game itself applies before the Portals keybind is honoured.
+    if (map && dComIfGs_isEventBit(dSv_event_flag_c::M_021)) map->mIsWarpMap = true;
+    return HOOK_CONTINUE;
+}
 ModResult build_panel(ModContext*, UiElementHandle panel, void*, ModError*) {
     svc_ui->pane_add_section(mod_ctx, panel, "Mod Configurations");
     UiControlDesc control = UI_CONTROL_DESC_INIT;
@@ -531,7 +700,11 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     ModResult result = svc_config->register_var(mod_ctx, &desc, &g_cvarWolfWeapons);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to register wolfWeapons option");
     int64_t value = 0;
-    if (svc_config->get_int(mod_ctx, g_cvarWolfWeapons, &value) == MOD_OK) g_wolfWeapons = value != 0;
+    if (svc_config->get_int(mod_ctx, g_cvarWolfWeapons, &value) == MOD_OK) {
+        ConfigVarValue current{};
+        current.int_value = value;
+        on_wolf_weapons_changed(nullptr, 0, &current, nullptr, nullptr);
+    }
     result = svc_config->subscribe(mod_ctx, g_cvarWolfWeapons, on_wolf_weapons_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch wolfWeapons option");
 
@@ -579,6 +752,30 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     result = svc_config->subscribe(mod_ctx, g_cvarNoHurtbox, on_no_hurtbox_changed, nullptr, nullptr);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to watch noHurtbox option");
 
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "explosivesTweaks"; desc.type = CONFIG_VAR_INT; desc.default_int = EXPLOSIVES_OFF;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarExplosivesTweaks);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register explosivesTweaks option");
+    value = EXPLOSIVES_OFF;
+    if (svc_config->get_int(mod_ctx, g_cvarExplosivesTweaks, &value) == MOD_OK) {
+        ConfigVarValue current{};
+        current.int_value = value;
+        on_explosives_tweaks_changed(nullptr, 0, &current, nullptr, nullptr);
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarExplosivesTweaks, on_explosives_tweaks_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch explosivesTweaks option");
+
+    desc = CONFIG_VAR_DESC_INIT; desc.name = "alwaysPortals"; desc.type = CONFIG_VAR_INT; desc.default_int = 0;
+    result = svc_config->register_var(mod_ctx, &desc, &g_cvarAlwaysPortals);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to register alwaysPortals option");
+    value = 0;
+    if (svc_config->get_int(mod_ctx, g_cvarAlwaysPortals, &value) == MOD_OK) {
+        ConfigVarValue current{};
+        current.int_value = value;
+        on_always_portals_changed(nullptr, 0, &current, nullptr, nullptr);
+    }
+    result = svc_config->subscribe(mod_ctx, g_cvarAlwaysPortals, on_always_portals_changed, nullptr, nullptr);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to watch alwaysPortals option");
+
     for (InvisibleItem& item : g_invisible) {
         ConfigVarDesc itemDesc = CONFIG_VAR_DESC_INIT; itemDesc.name = item.name; itemDesc.type = CONFIG_VAR_INT; itemDesc.default_int = 0;
         result = svc_config->register_var(mod_ctx, &itemDesc, &item.handle);
@@ -615,6 +812,20 @@ MOD_EXPORT ModResult mod_initialize(ModError* error) {
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link attack damage");
     result = mods::hook::add_post<LinkSetCollision>(svc_hook, no_hurtbox_post);
     if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Link hurtbox");
+    result = mods::hook::add_pre<MidnaDraw>(svc_hook, midna_draw);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook Midna draw");
+    result = mods::hook::add_pre<CheckNewItemChange>(svc_hook, check_new_item_change_pre);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook bomb selection limits");
+    result = mods::hook::add_post<CheckNewItemChange>(svc_hook, check_new_item_change_post);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to restore bomb selection counters");
+    result = mods::hook::add_pre<SetItemActor>(svc_hook, set_item_actor_pre);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook bomb pull");
+    result = mods::hook::add_post<SetItemActor>(svc_hook, set_item_actor_post);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to spawn extra bombs");
+    result = mods::hook::add_pre<FieldMapCreate>(svc_hook, field_map_create);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook field map opening");
+    result = mods::hook::add_pre<FieldMapAllInit>(svc_hook, field_map_all_init);
+    if (result != MOD_OK) return mods::set_error(error, result, "failed to hook field map portals");
 
     if (svc_save != nullptr) {
         result = svc_save->observe_saves(mod_ctx, on_save_replaced, on_save_replaced, nullptr, nullptr, nullptr);
@@ -658,8 +869,14 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_dynamicFpv = false;
     g_hydrogenBombMode = DAMAGE_OFF;
     g_damageContextDepth = 0;
-    g_wolfWeapons = false;
+    g_explosivesTweaksMode = EXPLOSIVES_OFF;
+    g_alwaysPortals = false;
+    g_forcePortals = false;
+    s_bombPull = {};
+    s_bombCounters = {};
+    g_wolfWeaponsMode = WOLF_WEAPONS_OFF;
     sync_transform_level();
+    restore_midna_shadow();
     g_forcing = false;
     g_savePatched = false;
     g_cvarWolfWeapons = 0;
@@ -668,6 +885,8 @@ MOD_EXPORT ModResult mod_shutdown(ModError*) {
     g_cvarHydrogenBomb = 0;
     g_cvarLogging = 0;
     g_cvarNoHurtbox = 0;
+    g_cvarExplosivesTweaks = 0;
+    g_cvarAlwaysPortals = 0;
     for (InvisibleItem& item : g_invisible) { item.mode = HIDE_OFF; item.handle = 0; }
     return MOD_OK;
 }
